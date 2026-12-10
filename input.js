@@ -24,7 +24,7 @@ if (screen.orientation) screen.orientation.addEventListener("change", () => rece
 addEventListener("blur", () => { keys = {}; drag = null; });
 
 export function attachDrag(el) {
-  el.addEventListener("pointerdown", e => { if (e.target.closest("button,.btn")) return; drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: 0, y: 0 }; });
+  el.addEventListener("pointerdown", e => { if (e.target.closest?.("button,.btn,.sheet")) return; drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: 0, y: 0 }; });
   addEventListener("pointermove", e => { if (!drag || e.pointerId !== drag.id) return; drag.x = clamp((e.clientX - drag.x0) / 110); drag.y = clamp(-(e.clientY - drag.y0) / 110); });
   const end = e => { if (drag && e.pointerId === drag.id) drag = null; };
   addEventListener("pointerup", end); addEventListener("pointercancel", end);

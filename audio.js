@@ -3,12 +3,15 @@
 export const say = () => Promise.resolve();
 let ctx = null, master = null, noiseBuf = null;
 function ac() {
-  if (!ctx) { ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = 0.9; master.connect(ctx.destination); }
+  if (!ctx) { ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = muted() ? 0 : 0.9; master.connect(ctx.destination); }
   if (ctx.state === "suspended") ctx.resume();
   return ctx;
 }
 const unlock = () => { ac(); if (ctx.state === "running") ["pointerdown", "pointerup", "touchend", "click", "keydown"].forEach(k => removeEventListener(k, unlock, true)); };
 ["pointerdown", "pointerup", "touchend", "click", "keydown"].forEach(k => addEventListener(k, unlock, true));
+// sound can be switched off on the home screen; the choice is remembered on this device
+export const muted = () => localStorage.getItem("paperSky.mute") === "1";
+export function setMuted(m) { localStorage.setItem("paperSky.mute", m ? "1" : "0"); if (master) master.gain.setTargetAtTime(m ? 0 : 0.9, ctx.currentTime, 0.05); }
 export const awake = () => ctx && ctx.state === "running";
 function noise() {   // pink-ish noise, two seconds, looped
   if (noiseBuf) return noiseBuf;

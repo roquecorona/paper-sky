@@ -6,6 +6,7 @@ import { sfx, windBed } from "./audio.js";
 import { readSteer, attachDrag, recenter } from "./input.js";
 import { flight, makePlane } from "./props.js";
 import { active } from "./store.js";
+import { disc, toaster, confetti } from "./ui.js";
 
 export function flyer(o) {
   const { E, hud, ground, home } = o;
@@ -75,27 +76,30 @@ export function flyer(o) {
     air.set(speed * (o.windScale || 1.6), boost > 0 ? 1 : 0);
     api.onTick && api.onTick(dt, t);
     hudTick(alt);
+    const bOn = boost > 0, lOn = loop > 0;   // the disc glows while its trick is running
+    if (bOn !== api._b) { api._b = bOn; $("boost")?.classList.toggle("on", bOn); }
+    if (lOn !== api._l) { api._l = lOn; $("loop")?.classList.toggle("on", lOn); }
   });
 
-  // ---------------------------------------------------------------- the glass HUD: icons, not words
+  // ---------------------------------------------------------------- the HUD: home, what you are collecting, a loop disc and a rocket disc. Nothing else.
   hud.innerHTML = `${home("pick")}
     ${o.topChip || ""}
-    <div id="streaks" style="position:absolute;inset:0;opacity:0;pointer-events:none;background:repeating-conic-gradient(from 0deg at 50% 50%, rgba(255,255,255,0) 0deg 5deg, rgba(255,255,255,.22) 5.5deg 6deg, rgba(255,255,255,0) 6.5deg 11deg);-webkit-mask:radial-gradient(circle at 50% 50%, transparent 32%, #000 70%);mask:radial-gradient(circle at 50% 50%, transparent 32%, #000 70%);animation:zoomout .28s linear infinite;display:none;will-change:transform,opacity"></div>
-    <button class="bigbtn btn glass" id="boost" style="right:max(18px,env(safe-area-inset-right));bottom:18px;width:clamp(86px,19vmin,150px);height:clamp(86px,19vmin,150px);font-size:clamp(40px,8.5vmin,62px)">🚀</button>
-    <button class="bigbtn btn glass" id="loop" style="right:calc(max(18px,env(safe-area-inset-right)) + clamp(86px,19vmin,150px) + 16px);bottom:18px;width:clamp(66px,14vmin,110px);height:clamp(66px,14vmin,110px);font-size:clamp(30px,6.5vmin,46px)">🔄</button>
-    <div id="arrow" style="position:absolute;width:0;height:0;border-left:22px solid transparent;border-right:22px solid transparent;border-bottom:44px solid #ffc83a;filter:drop-shadow(0 3px 2px rgba(0,0,0,.3));display:none"></div>
-    <div class="toast" id="toast" style="opacity:0"></div>
-    <div class="hint" id="hint">📱 ↔️ ✈️</div>
+    <div id="streaks" style="position:absolute;inset:0;opacity:0;pointer-events:none;background:repeating-conic-gradient(from 0deg at 50% 50%, rgba(255,255,255,0) 0deg 5deg, rgba(255,255,255,.16) 5.5deg 6deg, rgba(255,255,255,0) 6.5deg 11deg);-webkit-mask:radial-gradient(circle at 50% 50%, transparent 38%, #000 75%);mask:radial-gradient(circle at 50% 50%, transparent 38%, #000 75%);animation:zoomout .28s linear infinite;display:none;will-change:transform,opacity"></div>
+    ${disc("loop", "🔄", "--d:max(60px,13.2rem);right:calc(var(--edge) + max(80px,18rem) + 3rem);bottom:4.4rem")}
+    ${disc("boost", "🚀", "--d:max(80px,18rem);right:var(--edge);bottom:3.4rem", "hot")}
+    <div id="arrow" style="position:absolute;width:0;height:0;border-left:2.8rem solid transparent;border-right:2.8rem solid transparent;border-bottom:5.4rem solid var(--sun);filter:drop-shadow(0 .5rem .4rem rgba(0,0,0,.3));display:none"></div>
+    <div class="toast" id="toast"></div>
+    <div class="tag hint" id="hint"><span class="emo">📱</span><span class="emo">↔️</span><span class="emo">✈️</span></div>
     ${o.extraHud || ""}`;
   const $ = id => document.getElementById(id);
   const streaks = $("streaks");
   attachDrag(document.body);
   // buttons answer on touch-down, so they work while another finger is steering (a 'click' is dropped during a second touch)
-  const press = (id, fn) => $(id).addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); fn(); $(id).animate([{ transform: "scale(.86)" }, { transform: "scale(1)" }], { duration: 220 }); });
+  const press = (id, fn) => $(id).addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); fn(); $(id).animate([{ transform: "translateY(.5rem) scale(.9)" }, { transform: "none" }], { duration: 240, easing: "cubic-bezier(.2,1.6,.4,1)" }); });
   press("boost", () => { boost = BOOST_T; sfx.whoosh(1.4); });
   press("loop", () => { if (loop > 0) return; loop = LOOP_T; sfx.whoosh(0.8); });
   addEventListener("keydown", e => { if (e.key === " ") { boost = BOOST_T; sfx.whoosh(1.4); } if (e.key === "l" || e.key === "L") { if (!loop) { loop = LOOP_T; sfx.whoosh(0.8); } } });
-  api.toast = (txt, ms = 1400) => { const el = $("toast"); el.textContent = txt; el.style.opacity = 1; clearTimeout(api.toast.t); api.toast.t = setTimeout(() => (el.style.opacity = 0), ms); };
+  api.toast = toaster($("toast"));
   api.target = null;   // a world point to show an edge arrow toward, when it is off screen
   let shown = 0;
   function hudTick(alt) {
@@ -107,11 +111,11 @@ export function flyer(o) {
     if (!on) {
       let dx = p.x - innerWidth / 2, dy = p.y - innerHeight / 2; if (p.behind) { dx = -dx; dy = -dy; }
       const ang = Math.atan2(dy, dx), r = Math.min(innerWidth, innerHeight) * 0.36;
-      ar.style.left = innerWidth / 2 + Math.cos(ang) * r - 22 + "px"; ar.style.top = innerHeight / 2 + Math.sin(ang) * r - 22 + "px"; ar.style.transform = `rotate(${ang + Math.PI / 2}rad)`;
+      const hw = ar.offsetWidth / 2 || 22; ar.style.left = innerWidth / 2 + Math.cos(ang) * r - hw + "px"; ar.style.top = innerHeight / 2 + Math.sin(ang) * r - hw + "px"; ar.style.transform = `rotate(${ang + Math.PI / 2}rad)`;
     }
   }
-  api.confetti = () => { for (let i = 0; i < 90; i++) { const c = document.createElement("div"); c.className = "confetti"; c.style.left = Math.random() * 100 + "vw"; c.style.background = pick(["#ff5a3c", "#ffc83a", "#6fdc5a", "#3d7be4", "#9b5cff", "#ff8fd0"]); c.style.animationDuration = rnd(2, 4) + "s"; c.style.animationDelay = rnd(0, 0.8) + "s"; document.body.appendChild(c); setTimeout(() => c.remove(), 5000); } };
+  api.confetti = confetti;
   recenter();
-  setTimeout(() => { const h = $("hint"); if (h) h.style.opacity = 0; }, 8000);
+  setTimeout(() => { const h = $("hint"); if (h) h.style.opacity = 0; }, 6000);
   return api;
 }

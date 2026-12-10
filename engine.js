@@ -15,6 +15,7 @@ export function createEngine({ fov = 52, near = 1, far = 20000, dof = false } = 
   const lite = Q.lite;
   // on a tablet the browser's own anti-aliasing is nearly free; the full path does its own in the effect chain
   const renderer = new THREE.WebGLRenderer({ antialias: lite, powerPreference: "high-performance", stencil: false });
+  renderer.setClearColor(0x2b4058, 1);
   const budget = () => Math.sqrt(Q.px / (innerWidth * innerHeight));
   const PR_MAX = Math.min(Q.pr, devicePixelRatio, budget()), PR_MIN = Math.min(PR_MAX, Math.max(0.45, budget() * 0.6)); let pr = PR_MAX;
   renderer.setPixelRatio(pr);
@@ -43,7 +44,8 @@ export function createEngine({ fov = 52, near = 1, far = 20000, dof = false } = 
     document.body.insertBefore(v, renderer.domElement.nextSibling);
   }
   const resize = () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight, false); if (composer) { composer.setPixelRatio(pr); composer.setSize(innerWidth, innerHeight); } };
-  addEventListener("resize", resize);
+  let pending = 0;
+  addEventListener("resize", () => { if (!pending) pending = pr; });
 
   const sunDir = new THREE.Vector3(0.5, 0.7, 0.3).normalize();
   const sun = new THREE.DirectionalLight(0xfff1dc, 2.6);
@@ -67,23 +69,25 @@ export function createEngine({ fov = 52, near = 1, far = 20000, dof = false } = 
   const clock = new THREE.Clock();
   let frames = 0, from = 0, good = 0, slow = 0;
   function start() {
+    // a resolution change waits for the start of the next frame: resizing after drawing wipes the finished frame (a white flash)
     renderer.setAnimationLoop(() => {
       const dt = Math.min(0.05, clock.getDelta()), t = clock.elapsedTime;
+      if (pending) { pr = pending; pending = 0; resize(); }
       wind.value = t;
       for (const f of updates) { try { f(dt, t); } catch (err) { console.error(err); } }
       if (E.direct || !composer) renderer.render(scene, camera); else composer.render();
       updateLOD(camera);
-      // keep it smooth without ever reloading mid-flight: lower the render resolution when frames drop, raise it again when there is room;
-      // a device that sits at the floor plays the next screen one quality level lower
+      // keep it smooth without ever reloading mid-flight: lower the render resolution when frames drop, raise it again when there is room.
+      // Measured over two seconds with wide margins, so it settles instead of see-sawing; a device that sits at the floor plays the next screen one level lower
       frames++;
-      if (t > 1.5) { if (!from) { from = performance.now(); frames = 0; } else if (performance.now() - from > 1000) {
+      if (t > 2) { if (!from) { from = performance.now(); frames = 0; } else if (performance.now() - from > 2000) {
         const fps = frames / (performance.now() - from) * 1000; from = performance.now(); frames = 0;
-        const was = pr;
-        if (fps < 42 && pr > PR_MIN) { pr = Math.max(PR_MIN, pr * (fps < 30 ? 0.8 : 0.9)); slow = 0; }
-        else if (fps > 57 && pr < PR_MAX && ++good > 3) { pr = Math.min(PR_MAX, pr * 1.06); good = 0; }
-        if (fps <= 57) good = 0;
-        if (pr !== was) resize();
-        if (fps < 30 && pr === PR_MIN && ++slow > 4 && !params.get("q")) { const i = LEVELS.indexOf(LEVEL); if (i > 0) localStorage.setItem("paperSkyQuality", LEVELS[i - 1]); }
+        let want = pr;
+        if (fps < 40 && pr > PR_MIN) { want = Math.max(PR_MIN, pr * (fps < 28 ? 0.8 : 0.9)); slow = 0; good = 0; }
+        else if (fps > 58 && pr < PR_MAX && ++good > 4) { want = Math.min(PR_MAX, pr * 1.08); good = 0; }
+        if (fps <= 58) good = 0;
+        if (Math.abs(want - pr) > 0.01) pending = want;
+        if (fps < 28 && pr === PR_MIN && ++slow > 3 && !params.get("q")) { const i = LEVELS.indexOf(LEVEL); if (i > 0) localStorage.setItem("paperSkyQuality", LEVELS[i - 1]); }
         window.__fps = Math.round(fps); window.__pr = pr;
       } }
     });

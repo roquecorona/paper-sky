@@ -1,25 +1,39 @@
-// Shared bits of screen: the home button, the "your plane" chip, and the hangar picker used by every mode.
+// Shared screen pieces in the paper kit: card disc buttons, the home disc, big pop-up words, confetti, the hangar picker,
+// and keeping the game sideways on a tablet or phone.
 import { state, commit, active } from "./store.js";
 import { planeThumb } from "./props.js";
 import { sfx } from "./audio.js";
 
-export const home = (to = "menu") => `<button class="home btn" onclick="__go('${to}')">🏠</button>`;
+export const home = (to = "menu") => `<button class="disc home btn" onclick="__go('${to}')" aria-label="home"><span class="emo">🏠</span></button>`;
+// a round card button; style carries its place and size (--d)
+export const disc = (id, emoji, style = "", cls = "") => `<button class="disc btn ${cls}" id="${id}" style="${style}"><span class="emo">${emoji}</span></button>`;
 export function thumb(d) { if (!d.thumb || d.tv !== 2) { d.thumb = planeThumb(d); d.tv = 2; commit(); } return d.thumb; }
-// the chip in the corner: the plane you will fly; tap it to choose another
-export function planeChip() {
-  const d = active();
-  return `<button class="who btn" id="planeChip"><img src="${thumb(d)}" style="width:72px;height:45px;object-fit:contain">🔄</button>`;
+
+// big words that pop over the world and fade
+export function toaster(el) {
+  let t = 0;
+  return (txt, ms = 1400) => { if (!el || !el.isConnected) return; el.textContent = txt; el.classList.add("show"); clearTimeout(t); t = setTimeout(() => el.classList.remove("show"), ms); };
 }
-export function wireChip(onChange) { const b = document.getElementById("planeChip"); if (b) b.onclick = () => { sfx.tap(); hangarPicker(onChange); }; }
+export function confetti(n = 90) {
+  const cols = ["#ff6b4a", "#ffc83a", "#2fb35f", "#3d9bff", "#9b6bff", "#ff8fd0"];
+  for (let i = 0; i < n; i++) { const c = document.createElement("div"); c.className = "confetti"; c.style.left = Math.random() * 100 + "vw"; c.style.background = cols[i % cols.length];
+    c.style.animationDuration = 2 + Math.random() * 2 + "s"; c.style.animationDelay = Math.random() * 0.8 + "s"; document.body.appendChild(c); setTimeout(() => c.remove(), 5200); }
+}
+
+// the planes in the hangar, to pick the one you fly
 export function hangarPicker(onPick) {
-  const el = document.createElement("div");
-  el.style.cssText = "position:fixed;inset:0;z-index:40;background:rgba(20,40,80,.55);display:grid;place-items:center;pointer-events:auto";
-  el.innerHTML = `<div class="banner" style="position:static;transform:none;max-width:92vw"><div style="font-size:40px">✈️</div>
-    <div style="display:flex;flex-wrap:wrap;gap:14px;justify-content:center;margin-top:14px">${state.designs.map(d => `
-      <button data-id="${d.id}" class="btn hgc${d.id === state.active ? " on" : ""}" style="width:190px;color:#2b2620">
-        <img src="${thumb(d)}" style="width:170px;height:106px;object-fit:contain;display:block"></button>`).join("")}</div>
-    <button class="go btn" id="hpClose">✖</button></div>`;
+  const el = document.createElement("div"); el.className = "overlay";
+  el.innerHTML = `<div class="sheet"><div class="tape"></div><div class="grid">${state.designs.map(d =>
+    `<button data-id="${d.id}" class="plane-card btn${d.id === state.active ? " on" : ""}"><img src="${thumb(d)}" alt=""></button>`).join("")}</div></div>`;
   document.body.appendChild(el);
+  el.addEventListener("click", e => { if (e.target === el) { sfx.tap(); el.remove(); } });
   el.querySelectorAll("[data-id]").forEach(b => b.onclick = () => { sfx.rustle(); state.active = b.dataset.id; commit(); el.remove(); onPick && onPick(active()); });
-  el.querySelector("#hpClose").onclick = () => { sfx.tap(); el.remove(); };
+}
+
+// sideways only: an installed game is locked by its manifest; in a browser the screen asks to be turned, and locks when it can
+const installed = matchMedia("(display-mode: fullscreen), (display-mode: standalone)").matches;
+export function keepSideways() {
+  const lock = () => { try { screen.orientation?.lock?.("landscape").catch(() => {}); } catch {} };
+  if (installed || document.fullscreenElement) lock();
+  document.addEventListener("fullscreenchange", () => document.fullscreenElement && lock());
 }

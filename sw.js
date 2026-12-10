@@ -1,6 +1,6 @@
 // Paper Sky offline: on the first visit every file of the game is saved on the device; after that it plays with no internet.
 // Made by tools/build_sw.py; the version changes on every build so tablets pick up the new game.
-const CACHE = "paper-sky-20261209191854";
+const CACHE = "paper-sky-20261209193332";
 const FILES = [
 "./",
 "assets/icons/icon-192.png",
@@ -38,9 +38,18 @@ const FILES = [
 "assets/tex/rock_face_nor_gl_1k.jpg",
 "assets/tex/snow_02_diff_1k.jpg",
 "assets/tex/snow_02_nor_gl_1k.jpg",
+"assets/ui/bg-home.jpg",
+"assets/ui/bg-pick.jpg",
 "assets/ui/card.jpg",
 "assets/ui/kraft.jpg",
 "assets/ui/paper.jpg",
+"assets/ui/place-forest.jpg",
+"assets/ui/place-island.jpg",
+"assets/ui/place-sunset.jpg",
+"assets/ui/place-valley.jpg",
+"assets/ui/print-build.jpg",
+"assets/ui/print-fly.jpg",
+"assets/ui/print-throw.jpg",
 "assets/ui/tape.png",
 "audio.js",
 "engine.js",
