@@ -136,7 +136,7 @@ export async function run({ hud, route, home }) {
   const start = ringPos(0), toward = ringPos(1).sub(ringPos(N - 1)).normalize();
   const st = start.clone().addScaledVector(toward, -90); st.y = Math.max(st.y, ground(st.x, st.z) + 45);   // start clear of the treetops
   const fl = flyer({ E, hud, ground, home, start: st, yaw: Math.atan2(-toward.x, -toward.z), center: { x: cx, z: cz },
-    topChip: `<div class="chip ring-count"><span class="gold"></span> <span id="rc">0</span> / ${N}</div>` });
+    topChip: `<div class="tag mid"><span class="ring"></span><span id="rc" style="font-size:4.2rem;min-width:3.6rem;text-align:center">0</span><div class="dots" id="rdots">${"<b></b>".repeat(N)}</div></div><div id="done"></div>` });
   const pos = fl.pos, tmp = new THREE.Vector3();
   ambience(placeId === "island" ? "sea" : placeId === "sunset" ? "lake" : "park");
   fl.helper = (yaw, pitch) => {   // a light lean toward the next ring when you are not steering
@@ -149,9 +149,22 @@ export async function run({ hud, route, home }) {
     rings.forEach(r => { if (!r.got && r.mesh.position.distanceTo(pos) < 9.5) { r.got = true; got++; sfx.chime(); hit(); } });
   };
   const $ = id => document.getElementById(id);
+  // one lap of all ten rings is timed; the finish card shows the time and the best time for this place
+  let lapFrom = performance.now();
+  const best = state.bestTime || (state.bestTime = {});
+  const clock = ms => { const s = Math.round(ms / 1000); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
   function hit() {
-    $("rc").textContent = got; fl.toast(pick(["⭐", "🌟", "✨", "💫"]));
-    if (got === N) { sfx.cheer(); fl.confetti(); state.rings = (state.rings || 0) + 1; commit(); setTimeout(() => { rings.forEach(r => { r.got = false; r.pop = 0; r.mesh.scale.setScalar(1); r.mesh.visible = true; r.mesh.material.opacity = 1; }); got = 0; $("rc").textContent = 0; }, 6000); }
+    $("rc").textContent = got; $("rdots").children[got - 1]?.classList.add("on"); fl.toast(pick(["⭐", "🌟", "✨", "💫"]), 900);
+    if (got === N) {
+      const ms = performance.now() - lapFrom, was = best[placeId], record = !was || ms < was;
+      if (record) best[placeId] = ms; state.rings = (state.rings || 0) + 1; commit();
+      sfx.cheer(); fl.confetti();
+      $("done").innerHTML = `<div class="sheet result"><div class="tape"></div><div class="medal emo">🏆</div><div class="big" style="font-size:12rem">${clock(ms)}</div>
+        ${record ? (was ? `<div class="ribbon">New best!</div>` : "") : `<div class="sub">⭐ ${clock(was)}</div>`}
+        <div class="actions"><button class="disc btn" id="again"><span class="emo">🔁</span></button><button class="disc btn" id="out"><span class="emo">🏠</span></button></div></div>`;
+      $("again").onclick = () => { sfx.rustle(); $("done").innerHTML = ""; rings.forEach(r => { r.got = false; r.pop = 0; r.mesh.scale.setScalar(1); r.mesh.visible = true; r.mesh.material.opacity = 1; }); got = 0; $("rc").textContent = 0; [...$("rdots").children].forEach(b => b.classList.remove("on")); lapFrom = performance.now(); };
+      $("out").onclick = () => { sfx.rustle(); window.__go("pick"); };
+    }
   }
   if (params.get("u")) { const k = Number(params.get("u")) * N | 0, d = ringPos((k + 1) % N).sub(ringPos((k + N - 1) % N)).normalize(); pos.copy(ringPos(k)).addScaledVector(d, -60); fl.yaw = Math.atan2(-d.x, -d.z); }
   if (params.has("shot")) { pos.set(cx + 520, ground(cx + 520, cz + 300) + 60, cz + 300); fl.yaw = Math.atan2(-(cx - pos.x), -(cz - pos.z)) + 0.35; }

@@ -8,7 +8,7 @@ import { fbm, ridge, ss, rnd, pick, loadAll, canvasTex, woodTex, toScreen, up } 
 import { sfx, windBed, ambience } from "../audio.js";
 import { recenter, readSteer, attachDrag } from "../input.js";
 import { state, commit, active } from "../store.js";
-import { planeChip, wireChip } from "../ui.js";
+import { disc, toaster, confetti } from "../ui.js";
 
 const U = 4;                       // world units per meter: the chalk lines every 40 units are 10 meters apart
 const THROWS = 5;
@@ -130,8 +130,8 @@ export async function run({ hud, home, go }) {
     sim.vx += (g * k * cl * (-ay_ / s) + g * cd * k * (-ax_ / s)) * dt;
     sim.vy += (g * k * cl * (ax_ / s) + g * cd * k * (-ay_ / s) - g) * dt;
     if (live) {
-      for (const th of thermals) { const d = Math.hypot(sim.x - th.x, sim.z - th.z); if (d < th.r && sim.y < 18) { sim.vy += 7 * (1 - d / th.r * 0.5) * dt; if (!th.hit) { th.hit = true; sfx.thermal(); toast("🔥⬆️", 1200); } } }
-      if (stalled && sim.t - stallSaid > 2 && sim.t > 0.6) { stallSaid = sim.t; toast("🐢 ⬇️", 1200); }
+      for (const th of thermals) { const d = Math.hypot(sim.x - th.x, sim.z - th.z); if (d < th.r && sim.y < 18) { sim.vy += 7 * (1 - d / th.r * 0.5) * dt; if (!th.hit) { th.hit = true; sfx.thermal(); toast("⬆️", 1000); } } }
+      if (stalled && sim.t - stallSaid > 2 && sim.t > 0.6) { stallSaid = sim.t; toast("🐢", 1000); }
     }
     sim.vz += (sim.steer * 4 - sim.vz * 1.2) * dt;
     sim.x += sim.vx * dt; sim.y += sim.vy * dt; sim.z += sim.vz * dt; sim.t += dt;
@@ -152,7 +152,7 @@ export async function run({ hud, home, go }) {
     const ps = toScreen(camera, plane.position);
     svg.innerHTML = `<line x1="${ps.x}" y1="${ps.y}" x2="${pull.x}" y2="${pull.y}" stroke="#ff8a1c" stroke-width="6" stroke-linecap="round" stroke-dasharray="2 10"/><circle cx="${pull.x}" cy="${pull.y}" r="18" fill="#ff8a1c" opacity=".8"/>${dots}`;
   }
-  addEventListener("pointerdown", e => { if (phase !== "aim" || e.target.closest("button,.btn,.banner")) return; pull = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, dx: 0, dy: 0, last: 0 }; });
+  addEventListener("pointerdown", e => { if (phase !== "aim" || e.target.closest?.("button,.btn,.sheet")) return; stopHand(); pull = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, dx: 0, dy: 0, last: 0 }; });
   addEventListener("pointermove", e => { if (!pull || e.pointerId !== pull.id) return; pull.x = e.clientX; pull.y = e.clientY; pull.dx = e.clientX - pull.x0; pull.dy = e.clientY - pull.y0;
     const p = Math.min(1, Math.hypot(pull.dx, pull.dy) / MAXPULL); if (Math.abs(p - pull.last) > 0.12) { pull.last = p; sfx.stretch(); } });
   addEventListener("pointerup", e => { if (!pull || e.pointerId !== pull.id) return; const l = launch(); const short = Math.hypot(pull.dx, pull.dy) < 25; pull = null; preview(); if (!short && pull === null) release(l); });
@@ -162,7 +162,7 @@ export async function run({ hud, home, go }) {
     phase = "flight"; throwN++;
     Object.assign(sim, { x: 0, y: 2.75, z: 0, vx: v0 * Math.cos(ang), vy: v0 * Math.sin(ang), vz: 0, t: 0, ground: false, slide: 0, ctl: 0, steer: 0 });
     path = []; pathT = 0; stallSaid = 0; recenter();
-    sfx.whoosh(0.5 + p); show("dist", true); hint("⬆️ 🪶    ⬇️ ⚡    ⬅️ ➡️");
+    sfx.whoosh(0.5 + p); show("dist", true); stopHand(); hint(`<span class="emo">👆</span><span class="emo">🪶</span>&nbsp;&nbsp;<span class="emo">👇</span><span class="emo">⚡</span>`); setTimeout(() => phase === "flight" && hint(""), 3000);
     if (ghost) ghost.visible = true;
   }
 
@@ -201,26 +201,38 @@ export async function run({ hud, home, go }) {
 
   // ---------------------------------------------------------------- what the screen shows
   const medalOf = d => MEDALS.find(m => d >= m[1]);
-  const windIcon = () => wind > 1.2 ? "💨➜➜" : wind > 0.4 ? "💨➜" : wind < -0.4 ? "⬅💨" : "";
-  const windText = () => wind > 1.2 ? "strong breeze ➜" : wind > 0.4 ? "light breeze ➜" : wind < -0.4 ? "breeze in your face ⬅" : "calm";
+  const windIcon = () => wind > 1.2 ? "➜➜" : wind > 0.4 ? "➜" : wind < -0.4 ? "⬅" : "·";
+  // the top of the screen: five little planes for the five throws, and a windsock that points the way the wind blows
   function frame() {
-    const rm = medalOf(state.best || 0);
-    // one chip at the top: which throw, and an arrow for the wind; the record lives on the field as a flag
+    const cur = Math.min(throwN + (phase === "aim" ? 1 : 0), THROWS);
+    const planes = Array.from({ length: THROWS }, (_, i) => `<span class="emo" style="font-size:${i + 1 === cur && phase !== "done" ? 4.4 : 3.2}rem;opacity:${i + 1 < cur || phase === "done" ? .3 : 1};filter:${i + 1 < cur || phase === "done" ? "grayscale(1)" : "none"}">✈️</span>`).join("");
     hud.innerHTML = `${home()}
-      <div class="round">🏆 ${Math.min(throwN + (phase === "aim" ? 1 : 0), THROWS)} / ${THROWS}${windIcon() ? ` &nbsp; ${windIcon()}` : ""}</div>
-      ${marker ? `<div class="tag" id="rec" style="background:#2f6fd6">Record ${state.best.toFixed(1)} m</div>` : ""}
+      <div class="tag mid" style="gap:1rem">${planes}</div>
+      <div class="tag" style="right:var(--edge);top:3rem;padding:1.2rem 2.8rem"><span class="emo">🎐</span><span style="font-size:4rem;color:${wind < -0.4 ? "#b43a22" : "var(--brown)"}">${windIcon()}</span></div>
+      ${marker ? `<div class="flagtag" id="rec">⭐ ${state.best.toFixed(1)} m</div>` : ""}
       <svg id="aimsvg" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"></svg>
+      <div class="emo" id="hand" style="position:absolute;font-size:8rem;pointer-events:none;display:none">👆</div>
       <div class="dist" id="dist" style="display:none"></div>
-      <div class="toast" id="toast" style="opacity:0"></div>
-      <div class="hint" id="hint" style="display:none"></div>
+      <div class="toast" id="toast"></div>
+      <div class="tag hint" id="hint" style="display:none"></div>
       <div id="ban"></div>`;
+    toast = toaster($("toast"));
   }
   const $ = id => document.getElementById(id);
   const show = (id, on) => { const e = $(id); if (e) e.style.display = on ? "" : "none"; };
-  const hint = txt => { $("hint").textContent = txt; show("hint", !!txt); };
-  const toast = (txt, ms = 1600) => { const el = $("toast"); if (!el) return; el.textContent = txt; el.style.opacity = 1; clearTimeout(toast.t); toast.t = setTimeout(() => (el.style.opacity = 0), ms); };
-  const banner = html => { $("ban").innerHTML = `<div class="banner">${html}</div>`; };
-  const aimHint = () => hint("✋ ↙️  ➜  ✈️");
+  const hint = html => { const h = $("hint"); if (!h) return; h.innerHTML = html; show("hint", !!html); };
+  let toast = () => {};
+  const banner = html => { $("ban").innerHTML = html; };
+  // a hand shows the pull: from the plane, back and down, then it lets go
+  let handAnim = null;
+  function aimHint() {
+    hint(""); const h = $("hand"); if (!h || state.throws > 6) return;
+    const ps = toScreen(camera, plane.position); h.style.display = "block";
+    handAnim = h.animate([{ transform: `translate(${ps.x - 30}px, ${ps.y - 10}px)`, opacity: 0 }, { transform: `translate(${ps.x - 30}px, ${ps.y - 10}px)`, opacity: 1, offset: .15 },
+      { transform: `translate(${ps.x - 30 - innerWidth * .12}px, ${ps.y - 10 + innerHeight * .14}px)`, opacity: 1, offset: .7 }, { transform: `translate(${ps.x - 30 - innerWidth * .12}px, ${ps.y - 10 + innerHeight * .14}px)`, opacity: 0 }],
+      { duration: 1900, iterations: Infinity, delay: 600 });
+  }
+  const stopHand = () => { handAnim?.cancel(); handAnim = null; show("hand", false); };
 
   function placeMarker() {
     if (marker) dispose(marker); if (!state.best || !state.bestPath) { marker = null; return; }
@@ -236,8 +248,9 @@ export async function run({ hud, home, go }) {
     Object.assign(sim, { x: 0, y: 2.75, z: 0, vx: 0, vy: 0, vz: 0, t: 0, ground: false, slide: 0, ctl: 0, steer: 0 });
     if (ghost) ghost.visible = false;
     placeThermals(); frame(); aimHint();
-    if (throwN === THROWS - 1) toast("5 / 5", 1800);
+    
   }
+  // after each throw: a card with the distance (and a medal or a record when there is one); it moves on by itself, or on a tap
   async function landed() {
     phase = "landed"; hint("");
     const d = Math.round(Math.max(0, sim.x) * 10) / 10; sessionBest = Math.max(sessionBest, d); state.throws++;
@@ -246,17 +259,27 @@ export async function run({ hud, home, go }) {
     if (record) { state.best = d; state.bestPath = path; state.bestPlane = { ...design, thumb: undefined }; placeMarker(); }
     if (m) state.medals[m[0]] = true;
     commit();
-    show("dist", false); toast(d.toFixed(1) + " m" + (record ? " · NEW RECORD!" : ""), 2600);
-    if (record && d > 5) sfx.cheer(); else sfx.chime();
-    if (newMedal) setTimeout(() => { sfx.medal(); toast(`${m[2]} ${m[0][0].toUpperCase() + m[0].slice(1)} medal!`, 2400); }, 2000);
-    setTimeout(() => { buildPlanes(); nextThrow(); }, newMedal ? 4600 : 3000);
+    show("dist", false);
+    if (record && d > 5) { sfx.cheer(); confetti(60); } else sfx.chime();
+    if (newMedal) setTimeout(() => sfx.medal(), 500);
+    banner(`<div class="sheet result" id="card" style="width:52rem;padding:4rem 4rem 3.6rem"><div class="tape"></div>
+      ${m ? `<div class="medal emo" style="width:12rem;height:12rem;font-size:6.6rem">${m[2]}</div>` : ""}
+      <div class="big" style="font-size:13rem">${d.toFixed(1)}<small> m</small></div>
+      ${record ? `<div class="ribbon">New record!</div>` : newMedal ? `<div class="ribbon" style="background:var(--sun);color:var(--brown)">New medal!</div>` : ""}</div>`);
+    let gone = false; const next = () => { if (gone) return; gone = true; banner(""); buildPlanes(); nextThrow(); };
+    $("card").addEventListener("pointerdown", next); setTimeout(next, newMedal || record ? 3600 : 2600);
   }
+  // the end of a round: the best throw, the medals so far, and two discs
   function finish() {
     phase = "done"; frame();
-    const shelf = MEDALS.slice().reverse().map(m => `<span style="font-size:44px;opacity:${state.medals[m[0]] ? 1 : 0.18}">${m[2]}</span>`).join(" ");
-    banner(`Round over!<small>Best this round ${sessionBest.toFixed(1)} m · Record ${state.best.toFixed(1)} m</small><div style="margin-top:10px">${shelf}</div><small>Medals: 🥉 20 m · 🥈 35 m · 🥇 50 m · 🌈 75 m</small><button class="go btn" id="again">Throw again 🔁</button>`);
-    $("again").onclick = () => go("contest");
-    sfx.cheer();
+    const shelf = MEDALS.slice().reverse().map(m => `<span class="emo${state.medals[m[0]] ? " got" : ""}">${m[2]}</span>`).join("");
+    banner(`<div class="sheet result"><div class="tape"></div><div class="medal emo">🏆</div>
+      <div class="big">${sessionBest.toFixed(1)}<small> m</small></div><div class="sub">⭐ ${state.best.toFixed(1)} m</div>
+      <div class="shelf">${shelf}</div>
+      <div class="actions"><button class="disc btn" id="again"><span class="emo">🔁</span></button><button class="disc btn" id="out"><span class="emo">🏠</span></button></div></div>`);
+    $("again").onclick = () => { sfx.rustle(); go("contest"); };
+    $("out").onclick = () => { sfx.rustle(); go("menu"); };
+    sfx.cheer(); confetti();
   }
 
   attachDrag(document.body);
