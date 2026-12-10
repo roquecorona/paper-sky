@@ -17,7 +17,11 @@ export function createEngine({ fov = 52, near = 1, far = 20000, dof = false } = 
   const renderer = new THREE.WebGLRenderer({ antialias: lite, powerPreference: "high-performance", stencil: false });
   renderer.setClearColor(0x2b4058, 1);
   const budget = () => Math.sqrt(Q.px / (innerWidth * innerHeight));
-  const PR_MAX = Math.min(Q.pr, devicePixelRatio, budget()), PR_MIN = Math.min(PR_MAX, Math.max(0.45, budget() * 0.6)); let pr = PR_MAX;
+  const PR_MAX = Math.min(Q.pr, devicePixelRatio, budget()), PR_MIN = Math.min(PR_MAX, Math.max(0.45, budget() * 0.6));
+  // the drawing resolution is chosen once per screen and never changed while playing: on Android, resizing the drawing surface mid-game shows a
+  // blank (white) frame. What this device managed last time is remembered, and the next screen opens at that
+  const PR_KEY = "paperSky.pr." + LEVEL, saved = Number(localStorage.getItem(PR_KEY));
+  let pr = saved > 0 ? Math.min(PR_MAX, Math.max(PR_MIN, saved)) : Q.lite ? PR_MIN + (PR_MAX - PR_MIN) * 0.6 : PR_MAX;
   renderer.setPixelRatio(pr);
   renderer.setSize(innerWidth, innerHeight, false);
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = lite ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
@@ -45,7 +49,8 @@ export function createEngine({ fov = 52, near = 1, far = 20000, dof = false } = 
   }
   const resize = () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight, false); if (composer) { composer.setPixelRatio(pr); composer.setSize(innerWidth, innerHeight); } };
   let pending = 0;
-  addEventListener("resize", () => { if (!pending) pending = pr; });
+  let lastW = innerWidth, lastH = innerHeight;
+  addEventListener("resize", () => { if (innerWidth === lastW && innerHeight === lastH) return; lastW = innerWidth; lastH = innerHeight; pending = pr; });   // only a real change of window size (turning the tablet) resizes now
 
   const sunDir = new THREE.Vector3(0.5, 0.7, 0.3).normalize();
   const sun = new THREE.DirectionalLight(0xfff1dc, 2.6);
@@ -77,17 +82,17 @@ export function createEngine({ fov = 52, near = 1, far = 20000, dof = false } = 
       for (const f of updates) { try { f(dt, t); } catch (err) { console.error(err); } }
       if (E.direct || !composer) renderer.render(scene, camera); else composer.render();
       updateLOD(camera);
-      // keep it smooth without ever reloading mid-flight: lower the render resolution when frames drop, raise it again when there is room.
+      // watch the frame rate: when frames drop or there is room, the next screen opens at a lower or higher resolution.
       // Measured over two seconds with wide margins, so it settles instead of see-sawing; a device that sits at the floor plays the next screen one level lower
       frames++;
       if (t > 2) { if (!from) { from = performance.now(); frames = 0; } else if (performance.now() - from > 2000) {
         const fps = frames / (performance.now() - from) * 1000; from = performance.now(); frames = 0;
         let want = pr;
-        if (fps < 40 && pr > PR_MIN) { want = Math.max(PR_MIN, pr * (fps < 28 ? 0.8 : 0.9)); slow = 0; good = 0; }
-        else if (fps > 58 && pr < PR_MAX && ++good > 4) { want = Math.min(PR_MAX, pr * 1.08); good = 0; }
-        if (fps <= 58) good = 0;
-        if (Math.abs(want - pr) > 0.01) pending = want;
-        if (fps < 28 && pr === PR_MIN && ++slow > 3 && !params.get("q")) { const i = LEVELS.indexOf(LEVEL); if (i > 0) localStorage.setItem("paperSkyQuality", LEVELS[i - 1]); }
+        if (fps < 40 && pr > PR_MIN) { want = Math.max(PR_MIN, pr * (fps < 28 ? 0.8 : 0.9)); good = 0; }
+        else if (fps > 56 && pr < PR_MAX && ++good > 3) { want = Math.min(PR_MAX, pr * 1.1); good = 0; }
+        if (fps <= 56) good = 0;
+        if (Math.abs(want - pr) > 0.01) localStorage.setItem(PR_KEY, want.toFixed(3));   // used when the next screen opens, never now
+        if (fps < 28 && pr <= PR_MIN + 0.01 && ++slow > 3 && !params.get("q")) { const i = LEVELS.indexOf(LEVEL); if (i > 0) localStorage.setItem("paperSkyQuality", LEVELS[i - 1]); }
         window.__fps = Math.round(fps); window.__pr = pr;
       } }
     });
