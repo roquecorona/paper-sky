@@ -46,7 +46,7 @@ if (route === "menu") {
   const me = active();
   screen(`<div class="logo">Paper Sky${flyingPlane}</div>
     <div class="prints" style="top:29rem">
-      ${print("pick", "assets/ui/print-fly.jpg", "Fly", "✈️", "var(--sky)", state.rings ? `⭐ ${state.rings}` : "")}
+      ${print("pick", "assets/ui/print-fly.jpg", "Fly", "✈️", "var(--sky)")}
       ${print("build", "assets/ui/print-build.jpg", "Build", "✂️", "var(--coral)")}
       ${print("contest", "assets/ui/print-throw.jpg", "Throw", "🏆", "var(--sun)", state.best ? `${MEDAL(state.best)} ${state.best.toFixed(1)} m` : "")}
     </div>
