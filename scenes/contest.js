@@ -201,21 +201,19 @@ export async function run({ hud, home, go }) {
 
   // ---------------------------------------------------------------- what the screen shows
   const medalOf = d => MEDALS.find(m => d >= m[1]);
+  const windIcon = () => wind > 1.2 ? "💨➜➜" : wind > 0.4 ? "💨➜" : wind < -0.4 ? "⬅💨" : "";
   const windText = () => wind > 1.2 ? "strong breeze ➜" : wind > 0.4 ? "light breeze ➜" : wind < -0.4 ? "breeze in your face ⬅" : "calm";
   function frame() {
     const rm = medalOf(state.best || 0);
-    hud.innerHTML = `${home()}${planeChip()}
-      <div class="round">🏆 Throw ${Math.min(throwN + (phase === "aim" ? 1 : 0), THROWS)} of ${THROWS}</div>
-      <div class="wind">💨 Wind: ${windText()}</div>
-      <div class="score" style="left:96px"><div class="av" style="background:#2f6fd6">${rm ? rm[2] : "⭐"}</div><div><b>${state.best ? state.best.toFixed(1) + " m" : "-"}</b><span>RECORD</span></div></div>
-      <div class="score" style="left:96px;top:96px"><div class="av" style="background:#ff8a1c">🎯</div><div><b>${sessionBest ? sessionBest.toFixed(1) + " m" : "-"}</b><span>THIS ROUND</span></div></div>
+    // one chip at the top: which throw, and an arrow for the wind; the record lives on the field as a flag
+    hud.innerHTML = `${home()}
+      <div class="round">🏆 ${Math.min(throwN + (phase === "aim" ? 1 : 0), THROWS)} / ${THROWS}${windIcon() ? ` &nbsp; ${windIcon()}` : ""}</div>
       ${marker ? `<div class="tag" id="rec" style="background:#2f6fd6">Record ${state.best.toFixed(1)} m</div>` : ""}
       <svg id="aimsvg" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"></svg>
       <div class="dist" id="dist" style="display:none"></div>
       <div class="toast" id="toast" style="opacity:0"></div>
       <div class="hint" id="hint" style="display:none"></div>
       <div id="ban"></div>`;
-    wireChip(d => { design = d; F = flight(d); buildPlanes(); frame(); aimHint(); });
   }
   const $ = id => document.getElementById(id);
   const show = (id, on) => { const e = $(id); if (e) e.style.display = on ? "" : "none"; };
