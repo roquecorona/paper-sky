@@ -58,9 +58,18 @@ export async function run({ hud, route, home }) {
     w[3] = ss(0.5, 0.62, fbm(x * 0.008 + 50, z * 0.008, 3)) * (1 - w[1]) * (1 - w[0]) * (placeId === "forest" ? 1 : 0.75);
     const k = 0.88 + fbm(x * 0.004, z * 0.004, 3) * 0.24; c[0] = c[1] = c[2] = k;
   }, { inner: 1350, center: P.center });
-  const water = new Water(new THREE.PlaneGeometry(SIZE, SIZE), { textureWidth: Q.water, textureHeight: Q.water, waterNormals: waterNormals(), sunDirection: E.sunDir.clone(), sunColor: P.warm ? 0xffb070 : 0xfff2d8, waterColor: placeId === "island" ? 0x0a6f86 : 0x0f5872, distortionScale: 2.2, fog: true, alpha: 1 });
-  water.rotation.x = -Math.PI / 2; water.material.uniforms.size.value = 4; scene.add(water); water.onBeforeRender = mirrorLite(water.onBeforeRender);
-  updates.push(dt => (water.material.uniforms.time.value += dt * 0.5));
+  const waterColor = placeId === "island" ? 0x0a6f86 : 0x0f5872;
+  if (Q.lite) {
+    // tablets: no mirror (it draws the whole world a second time); the sky photograph does the reflecting, the ripples move
+    const nm = waterNormals(); nm.wrapS = nm.wrapT = THREE.RepeatWrapping; nm.repeat.set(90, 90);
+    const wm = new THREE.MeshStandardMaterial({ color: waterColor, roughness: 0.06, metalness: 0.2, normalMap: nm, normalScale: new THREE.Vector2(0.35, 0.35), envMapIntensity: 1.1 });
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(SIZE, SIZE), wm); water.rotation.x = -Math.PI / 2; water.renderOrder = 2; scene.add(water);
+    updates.push(dt => { nm.offset.x += dt * 0.004; nm.offset.y += dt * 0.0025; });
+  } else {
+    const water = new Water(new THREE.PlaneGeometry(SIZE, SIZE), { textureWidth: Q.water, textureHeight: Q.water, waterNormals: waterNormals(), sunDirection: E.sunDir.clone(), sunColor: P.warm ? 0xffb070 : 0xfff2d8, waterColor, distortionScale: 2.2, fog: true, alpha: 1 });
+    water.rotation.x = -Math.PI / 2; water.material.uniforms.size.value = 4; scene.add(water); water.onBeforeRender = mirrorLite(water.onBeforeRender);
+    updates.push(dt => (water.material.uniforms.time.value += dt * 0.5));
+  }
 
   // ---------------------------------------------------------------- trees, bushes, flowers, rocks
   const names = P.trees === "palms" ? ["palms", "bushes", "bush2", "rocklarge", "rocks2", "trees"] : ["trees", "pines2", "birches", "bushes", "bush2", "flowers", "rocklarge", "rocks2", "tree1", "tree2", "tree3", "tree4"];

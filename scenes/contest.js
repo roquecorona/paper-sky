@@ -24,12 +24,12 @@ export async function run({ hud, home, go }) {
     const r = Math.hypot(x - 110, z);
     return fbm(x * 0.02, z * 0.02, 3) * 0.6 + f * (fbm(x * 0.006 + 4, z * 0.006, 4) * 34 + 3) + ss(800, 1700, r) * (ridge(x * 0.0022, z * 0.0022 + 7) + 0.1) * 520;
   };
-  makeGround(scene, 6000, Math.round(460 * Q.seg), H, (w, c, x, y, z, slope) => {
+  makeGround(scene, 6000, Math.round(340 * Q.seg), H, (w, c, x, y, z, slope) => {
     w[0] = 0; w[1] = Math.min(1, ss(0.32, 0.55, slope) * ss(8, 30, y) + ss(200, 320, y) * 0.75); w[2] = ss(330, 450, y) * (1 - ss(0.62, 0.8, slope) * 0.8);
     const field = Math.abs(z) < 95 && x > -60 && x < 440;
     w[3] = field ? 0 : ss(0.5, 0.62, fbm(x * 0.01 + 50, z * 0.01, 3)) * (1 - w[1]) * 0.7;
     const k = field ? 0.7 : 0.88 + fbm(x * 0.005, z * 0.005, 3) * 0.24; c[0] = c[1] = c[2] = k;
-  });
+  }, { inner: 700, center: [200, 0] });
   // a lawn of real blades with mown stripes; chalk lines kept clear
   const lineAt = x => { for (let k = 1; k <= 10; k++) if (Math.abs(x - k * 40) < 0.6) return true; return false; };
   grassField(scene, { count: Math.round(300000 * Q.grass), area: [-30, 420, -80, 80], H, height: 1.0, color: 0x4f9a32,

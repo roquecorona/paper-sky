@@ -83,7 +83,7 @@ export async function run({ hud, home, go }) {
   camera.position.set(-6, 17, 36); camera.lookAt(0, 2.6, 0);
   const offset = () => camera.setViewOffset(innerWidth, innerHeight, innerWidth * (innerWidth > 900 ? 0.19 : 0.26), innerHeight * 0.05, innerWidth, innerHeight);
   offset(); addEventListener("resize", offset);
-  bokeh.uniforms.focus.value = camera.position.distanceTo(new THREE.Vector3(2, 3.9, 0));
+  if (bokeh) bokeh.uniforms.focus.value = camera.position.distanceTo(new THREE.Vector3(2, 3.9, 0));
   grade.uniforms.vig.value = 0.34;
 
   function save(asNew = false) {
