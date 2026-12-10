@@ -126,7 +126,8 @@ export async function run({ hud, home, go }) {
     if (sim.ground) { sim.slide = Math.max(0, sim.slide - dt * 6); sim.x += sim.slide * dt; return; }
     const u = sim.ctl, ax_ = sim.vx - wind, ay_ = sim.vy, s = Math.hypot(ax_, ay_) || 1e-6, k = Math.min(1.25, (s / F.trim) ** 2), g = 9.8;
     const stalled = s < F.trim * 0.45 * (1 + 0.3 * u) * (F.steady ? 0.85 : 1);
-    const cl = (stalled ? 0.35 : 1) * (1 + 0.4 * u), cd = (1 + 0.6 * u * u) / F.ld;
+    const low = stalled || sim.noLow ? 1 : 0.7 + 0.3 * Math.min(1, sim.y / 1.2);            // gliding low over the grass: the air cushion makes it carry farther
+    const cl = (stalled ? 0.35 : 1) * (1 + 0.4 * u), cd = (1 + 0.6 * u * u) / F.ld * low;
     sim.vx += (g * k * cl * (-ay_ / s) + g * cd * k * (-ax_ / s)) * dt;
     sim.vy += (g * k * cl * (ax_ / s) + g * cd * k * (-ay_ / s) - g) * dt;
     if (live) {
@@ -135,42 +136,72 @@ export async function run({ hud, home, go }) {
     }
     sim.vz += (sim.steer * 4 - sim.vz * 1.2) * dt;
     sim.x += sim.vx * dt; sim.y += sim.vy * dt; sim.z += sim.vz * dt; sim.t += dt;
-    if (sim.y <= 0.15) { sim.y = 0.15; sim.ground = true; sim.slide = Math.max(0, sim.vx * 0.3); if (live) sfx.land(); }
+    if (sim.y <= 0.15) {
+      // a fast, flat touchdown skips once, like a stone on water; a steep or slow one lands
+      if (!sim.skipped && sim.vx > F.trim * 0.45 && sim.vy > -3.5) { sim.skipped = true; sim.y = 0.2; sim.vy = Math.max(1.0, -sim.vy * 0.4 + 0.8); sim.vx *= 0.8; if (live) { sfx.thud(); toast("💫", 900); } return; }
+      sim.y = 0.15; sim.ground = true; sim.slide = Math.max(0, sim.vx * 0.3); if (live) sfx.land();
+    }
   }
 
   // ---------------------------------------------------------------- aiming: pull back on the plane like a slingshot
-  let pull = null; const MAXPULL = 230;
-  const launch = () => { const p = Math.min(1, Math.hypot(pull.dx, pull.dy) / MAXPULL), ang = THREE.MathUtils.clamp(Math.atan2(pull.dy, -pull.dx), -0.1, 0.75); return { p, ang, v0: 5 + p * 10 }; };
+  // Touch anywhere and drag back: the band is drawn from the plane by exactly the drag, the longer the pull the harder the throw (full power at
+  // about a third of the screen, on any size), and the direction is the opposite of the pull. Pulling down throws up. The angle changes smoothly,
+  // never jumping, even when the pull is straight down or slightly forward.
+  let pull = null; const maxPull = () => Math.min(innerWidth, innerHeight) * 0.42, MIN_P = 0.12;
+  const launch = () => {
+    const p = Math.min(1, Math.hypot(pull.dx, pull.dy) / maxPull());
+    const back = Math.max(0, -pull.dx) + Math.abs(pull.dy) * 0.35 + 6;          // how far behind; never zero or negative, so the angle cannot flip
+    const ang = THREE.MathUtils.clamp(Math.atan2(pull.dy, back), -0.12, 0.8);
+    return { p, ang, v0: 5 + Math.pow(p, 0.85) * 10 };
+  };
   function preview() {   // the first part of the flight path as dots, so aiming means something but the finish is still a surprise
     const svg = document.getElementById("aimsvg"); if (!svg) return;
     if (!pull) { svg.innerHTML = ""; return; }
-    const { v0, ang } = launch(), save = { ...sim };
-    Object.assign(sim, { x: 0, y: 2.75, z: 0, vx: v0 * Math.cos(ang), vy: v0 * Math.sin(ang), vz: 0, t: 0, ground: false, ctl: 0, steer: 0 });
-    let dots = ""; const v = new THREE.Vector3();
-    for (let i = 1; i <= 14; i++) { for (let k = 0; k < 4; k++) step(0.015, false); const s = toScreen(camera, world(sim.x, sim.y, sim.z, v)); dots += `<circle cx="${s.x}" cy="${s.y}" r="${7 - i * 0.3}" fill="#fff" opacity="${1 - i / 16}"/>`; }
-    Object.assign(sim, save);
-    const ps = toScreen(camera, plane.position);
-    svg.innerHTML = `<line x1="${ps.x}" y1="${ps.y}" x2="${pull.x}" y2="${pull.y}" stroke="#ff8a1c" stroke-width="6" stroke-linecap="round" stroke-dasharray="2 10"/><circle cx="${pull.x}" cy="${pull.y}" r="18" fill="#ff8a1c" opacity=".8"/>${dots}`;
+    const { v0, ang, p } = launch(), save = { ...sim };
+    let dots = "";
+    if (p >= MIN_P) {
+      Object.assign(sim, { x: 0, y: 2.75, z: 0, vx: v0 * Math.cos(ang), vy: v0 * Math.sin(ang), vz: 0, t: 0, ground: false, ctl: 0, steer: 0, skipped: true });
+      const v = new THREE.Vector3();
+      for (let i = 1; i <= 14; i++) { for (let k = 0; k < 4; k++) step(0.015, false); const s = toScreen(camera, world(sim.x, sim.y, sim.z, v)); dots += `<circle cx="${s.x}" cy="${s.y}" r="${8 - i * 0.35}" fill="#fff" opacity="${1 - i / 16}"/>`; }
+      Object.assign(sim, save);
+    }
+    const ps = toScreen(camera, plane.position), hx = ps.x + pull.dx, hy = ps.y + pull.dy, col = p < MIN_P ? "#cfd6df" : p > 0.85 ? "#ff5a3c" : "#ff8a1c";
+    svg.innerHTML = `<line x1="${ps.x}" y1="${ps.y}" x2="${hx}" y2="${hy}" stroke="${col}" stroke-width="${6 + p * 6}" stroke-linecap="round"/>
+      <circle cx="${hx}" cy="${hy}" r="${16 + p * 10}" fill="${col}" stroke="#fff" stroke-width="4"/>${dots}`;
   }
-  addEventListener("pointerdown", e => { if (phase !== "aim" || e.target.closest?.("button,.btn,.sheet")) return; stopHand(); pull = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, dx: 0, dy: 0, last: 0 }; });
-  addEventListener("pointermove", e => { if (!pull || e.pointerId !== pull.id) return; pull.x = e.clientX; pull.y = e.clientY; pull.dx = e.clientX - pull.x0; pull.dy = e.clientY - pull.y0;
-    const p = Math.min(1, Math.hypot(pull.dx, pull.dy) / MAXPULL); if (Math.abs(p - pull.last) > 0.12) { pull.last = p; sfx.stretch(); } });
-  addEventListener("pointerup", e => { if (!pull || e.pointerId !== pull.id) return; const l = launch(); const short = Math.hypot(pull.dx, pull.dy) < 25; pull = null; preview(); if (!short && pull === null) release(l); });
+  const endPull = () => { pull = null; preview(); };
+  addEventListener("pointerdown", e => { if (pull || phase !== "aim" || e.target.closest?.("button,.btn,.sheet")) return; stopHand(); pull = { id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, dy: 0, last: 0 }; preview(); });
+  addEventListener("pointermove", e => { if (!pull || e.pointerId !== pull.id) return; pull.dx = e.clientX - pull.x0; pull.dy = e.clientY - pull.y0;
+    const p = launch().p; if (Math.abs(p - pull.last) > 0.12) { pull.last = p; sfx.stretch(); } });
+  addEventListener("pointerup", e => {
+    if (!pull || e.pointerId !== pull.id) return; const l = launch(); endPull();
+    if (l.p >= MIN_P) { navigator.vibrate?.(25); release(l); }
+    else if (phase === "aim") hint(`<span class="emo">👈</span><span class="emo">✈️</span>`);   // too small a pull: show what to do instead of nothing
+  });
+  addEventListener("pointercancel", e => { if (pull && e.pointerId === pull.id) endPull(); });   // Android took the touch away: drop the pull, never leave it stuck
+  addEventListener("blur", () => pull && endPull());
 
+  // one puff of wind per throw: a push forward and up, best used when the plane starts to sink
+  function blow() {
+    if (phase !== "flight" || sim.puffed || sim.ground) return;
+    sim.puffed = true; sim.vx += 0.9; sim.vy = Math.max(sim.vy, 0) + 0.9; sfx.puff(); toast("🌬️", 800);
+    const pb = $("puff"); pb.animate([{ transform: "scale(.85)" }, { transform: "scale(1)" }], { duration: 260 }); pb.style.opacity = .35; pb.classList.remove("on");
+  }
   function release({ v0, ang, p }) {
     if (phase !== "aim") return;
     phase = "flight"; throwN++;
-    Object.assign(sim, { x: 0, y: 2.75, z: 0, vx: v0 * Math.cos(ang), vy: v0 * Math.sin(ang), vz: 0, t: 0, ground: false, slide: 0, ctl: 0, steer: 0 });
+    Object.assign(sim, { x: 0, y: 2.75, z: 0, vx: v0 * Math.cos(ang), vy: v0 * Math.sin(ang), vz: 0, t: 0, ground: false, slide: 0, ctl: 0, steer: 0, skipped: false, puffed: false });
     path = []; pathT = 0; stallSaid = 0; recenter();
     sfx.whoosh(0.5 + p); show("dist", true); stopHand(); hint(`<span class="emo">👆</span><span class="emo">🪶</span>&nbsp;&nbsp;<span class="emo">👇</span><span class="emo">⚡</span>`); setTimeout(() => phase === "flight" && hint(""), 3000);
     if (ghost) ghost.visible = true;
+    const pb = $("puff"); if (pb) { pb.style.display = ""; pb.style.opacity = 1; pb.classList.add("on"); }
   }
 
   updates.push((dt, t) => {
     const p = plane.position;
     if (phase === "aim") {
       const l = pull ? launch() : { p: 0, ang: 0.2 };
-      world(-l.p * 0.35, 2.75 - l.p * 0.1, 0, p); plane.rotation.set(l.ang, -Math.PI / 2, 0, "YXZ"); plane.rotation.set(0, -Math.PI / 2, 0); plane.rotateX(l.ang);
+      world(-l.p * 0.5, 2.75 - l.p * 0.2, 0, p); plane.rotation.set(0, -Math.PI / 2, 0); plane.rotateX(l.ang); plane.rotateZ(Math.sin(t * 40) * 0.03 * l.p * l.p);   // drawn back and trembling at full stretch
       camWant.set(-22, LAUNCH_Y + 4, 12); look3.set(30, LAUNCH_Y - 5, 0);
       if (pull) preview(); air.set(2);
     } else if (phase === "flight" || phase === "landed") {
@@ -215,7 +246,10 @@ export async function run({ hud, home, go }) {
       <div class="dist" id="dist" style="display:none"></div>
       <div class="toast" id="toast"></div>
       <div class="tag hint" id="hint" style="display:none"></div>
+      ${disc("puff", "🌬️", "--d:max(80px,18rem);right:var(--edge);bottom:3.4rem;display:none", "hot")}
       <div id="ban"></div>`;
+    const pb = $("puff");
+    pb.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); blow(); });
     toast = toaster($("toast"));
   }
   const $ = id => document.getElementById(id);
@@ -252,7 +286,7 @@ export async function run({ hud, home, go }) {
   }
   // after each throw: a card with the distance (and a medal or a record when there is one); it moves on by itself, or on a tap
   async function landed() {
-    phase = "landed"; hint("");
+    phase = "landed"; hint(""); show("puff", false);
     const d = Math.round(Math.max(0, sim.x) * 10) / 10; sessionBest = Math.max(sessionBest, d); state.throws++;
     path.push([+sim.x.toFixed(2), 0.15, +sim.z.toFixed(2)]);
     const record = d > (state.best || 0), m = medalOf(d), newMedal = m && !state.medals[m[0]];
@@ -284,7 +318,12 @@ export async function run({ hud, home, go }) {
 
   attachDrag(document.body);
   hud.style.pointerEvents = "none";
-  window.__contest = { release: (p = 0.8, ang = 0.2) => release({ p, ang, v0: 5 + p * 10 }), get phase() { return phase; }, get sim() { return sim; } };
+  window.__contest = { simulate(p, ang, opt = {}) {   // test aid: the whole flight computed at once, no drawing
+      const save = { ...sim }, v0 = 5 + Math.pow(p, 0.85) * 10; let skipped = false;
+      Object.assign(sim, { x: 0, y: 2.75, z: 0, vx: v0 * Math.cos(ang), vy: v0 * Math.sin(ang), vz: 0, t: 0, ground: false, slide: 0, ctl: opt.ctl || 0, steer: 0, skipped: !!opt.noSkip, puffed: false, noLow: !!opt.noLow });
+      for (let i = 0; i < 6000 && !(sim.ground && sim.slide < 0.05); i++) { if (opt.puffAt && !sim.puffed && sim.vy < opt.puffAt) { sim.puffed = true; sim.vx += 0.9; sim.vy = Math.max(sim.vy, 0) + 0.9; } step(0.01, false); skipped = skipped || (sim.skipped && !opt.noSkip); }
+      const r = { x: +sim.x.toFixed(1), skipped }; Object.assign(sim, save); return r; },
+    release: (p = 0.8, ang = 0.2) => release({ p, ang, v0: 5 + Math.pow(p, 0.85) * 10 }), get phase() { return phase; }, get sim() { return sim; } };
   buildPlanes(); placeMarker();
   E.start();
   nextThrow();
