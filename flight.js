@@ -1,5 +1,5 @@
 // The flying controls shared by every Free Fly place: steering (tilt, drag, arrow keys), boost, loop, a following camera,
-// the glass HUD (speed and height dials, boost and loop buttons), wind sound and the ring arrow.
+// a simple HUD (home, ring count, a loop button and a rocket button), wind sound and the ring arrow.
 import * as THREE from "three";
 import { toScreen, pick, rnd } from "./util.js";
 import { sfx, windBed } from "./audio.js";
@@ -78,33 +78,18 @@ export function flyer(o) {
   });
 
   // ---------------------------------------------------------------- the glass HUD: icons, not words
-  const dial = (c, id, icon, num) => `<div class="gauge" style="left:${num}px"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="none" stroke="rgba(255,255,255,.3)" stroke-width="6"/><circle id="${id}" cx="50" cy="50" r="46" fill="none" stroke="${c}" stroke-width="6" stroke-dasharray="0 400" transform="rotate(-90 50 50)" stroke-linecap="round"/></svg><div><b id="${id}n">0</b><span style="font-size:22px">${icon}</span></div></div>`;
   hud.innerHTML = `${home("pick")}
     ${o.topChip || ""}
-    ${dial("#7fd8ff", "gs", "💨", 24)}${dial("#9be88f", "gh", "⛰️", 166)}
     <div id="streaks" style="position:absolute;inset:0;opacity:0;pointer-events:none;background:repeating-conic-gradient(from 0deg at 50% 50%, rgba(255,255,255,0) 0deg 5deg, rgba(255,255,255,.22) 5.5deg 6deg, rgba(255,255,255,0) 6.5deg 11deg);-webkit-mask:radial-gradient(circle at 50% 50%, transparent 32%, #000 70%);mask:radial-gradient(circle at 50% 50%, transparent 32%, #000 70%);animation:zoomout .28s linear infinite;display:none;will-change:transform,opacity"></div>
-    <button class="bigbtn btn glass" id="boost" style="right:26px;bottom:26px;font-size:60px">🚀</button>
-    <button class="bigbtn btn glass" id="loop" style="right:190px;bottom:40px;width:110px;height:110px;font-size:46px">🔄</button>
+    <button class="bigbtn btn glass" id="boost" style="right:max(18px,env(safe-area-inset-right));bottom:18px;width:clamp(86px,19vmin,150px);height:clamp(86px,19vmin,150px);font-size:clamp(40px,8.5vmin,62px)">🚀</button>
+    <button class="bigbtn btn glass" id="loop" style="right:calc(max(18px,env(safe-area-inset-right)) + clamp(86px,19vmin,150px) + 16px);bottom:18px;width:clamp(66px,14vmin,110px);height:clamp(66px,14vmin,110px);font-size:clamp(30px,6.5vmin,46px)">🔄</button>
     <div id="arrow" style="position:absolute;width:0;height:0;border-left:22px solid transparent;border-right:22px solid transparent;border-bottom:44px solid #ffc83a;filter:drop-shadow(0 3px 2px rgba(0,0,0,.3));display:none"></div>
     <div class="toast" id="toast" style="opacity:0"></div>
     <div class="hint" id="hint">📱 ↔️ ✈️</div>
-    <div class="glass" id="thr" style="position:absolute;right:30px;top:50%;transform:translateY(-50%);width:64px;height:260px;border-radius:32px;pointer-events:auto;touch-action:none">
-      <div style="position:absolute;left:50%;top:8px;transform:translateX(-50%);font-size:22px">🐇</div>
-      <div style="position:absolute;left:50%;bottom:8px;transform:translateX(-50%);font-size:22px">🐢</div>
-      <div style="position:absolute;left:29px;top:44px;bottom:44px;width:6px;border-radius:3px;background:rgba(255,255,255,.35)"></div>
-      <div id="thrk" style="position:absolute;left:12px;width:40px;height:40px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#fff,#d9dde3);box-shadow:0 3px 8px rgba(0,0,0,.35)"></div></div>
     ${o.extraHud || ""}`;
   const $ = id => document.getElementById(id);
   const streaks = $("streaks");
   attachDrag(document.body);
-  // speed slider: drag the knob up for fast, down for slow (0.35x to 1.6x); it never steers the plane
-  const thr = $("thr"), knob = $("thrk"), T0 = 0.35, T1 = 1.6;
-  const showThr = () => { const k = (throttle - T0) / (T1 - T0); knob.style.top = 44 + (1 - k) * (260 - 88) - 20 + "px"; };
-  const setThr = e => { const r = thr.getBoundingClientRect(), k = THREE.MathUtils.clamp(1 - (e.clientY - r.top - 44) / (r.height - 88), 0, 1); throttle = T0 + k * (T1 - T0); showThr(); };
-  thr.addEventListener("pointerdown", e => { e.stopPropagation(); thr.setPointerCapture(e.pointerId); setThr(e); });
-  thr.addEventListener("pointermove", e => { if (thr.hasPointerCapture(e.pointerId)) { e.stopPropagation(); setThr(e); } });
-  showThr();
-  addEventListener("keydown", e => { if (e.key === "=" || e.key === "+" || e.key === "PageUp") { throttle = Math.min(T1, throttle + 0.1); showThr(); } if (e.key === "-" || e.key === "PageDown") { throttle = Math.max(T0, throttle - 0.1); showThr(); } });
   // buttons answer on touch-down, so they work while another finger is steering (a 'click' is dropped during a second touch)
   const press = (id, fn) => $(id).addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); fn(); $(id).animate([{ transform: "scale(.86)" }, { transform: "scale(1)" }], { duration: 220 }); });
   press("boost", () => { boost = BOOST_T; sfx.whoosh(1.4); });
@@ -115,9 +100,6 @@ export function flyer(o) {
   let shown = 0;
   function hudTick(alt) {
     if (++shown % 4) return;
-    const sp = Math.round(speed * (o.speedShow || 1.6)), ht = Math.max(0, Math.round(alt / (o.heightDiv || 2)));
-    $("gsn").textContent = sp; $("ghn").textContent = ht;
-    $("gs").setAttribute("stroke-dasharray", `${Math.min(289, sp / (o.speedMax || 90) * 289)} 400`); $("gh").setAttribute("stroke-dasharray", `${Math.min(289, ht / (o.heightMax || 120) * 289)} 400`);
     const ar = $("arrow"), T = api.target;
     if (!T) { ar.style.display = "none"; return; }
     const p = toScreen(camera, T), on = !p.behind && p.x > 40 && p.x < innerWidth - 40 && p.y > 40 && p.y < innerHeight - 40;

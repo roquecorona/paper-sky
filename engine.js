@@ -18,7 +18,7 @@ export function createEngine({ fov = 52, near = 1, far = 20000, dof = false } = 
   const budget = () => Math.sqrt(Q.px / (innerWidth * innerHeight));
   const PR_MAX = Math.min(Q.pr, devicePixelRatio, budget()), PR_MIN = Math.min(PR_MAX, Math.max(0.45, budget() * 0.6)); let pr = PR_MAX;
   renderer.setPixelRatio(pr);
-  renderer.setSize(innerWidth, innerHeight);
+  renderer.setSize(innerWidth, innerHeight, false);
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = lite ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.9;
   document.body.prepend(renderer.domElement);
@@ -42,7 +42,7 @@ export function createEngine({ fov = 52, near = 1, far = 20000, dof = false } = 
     v.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:0;background:radial-gradient(ellipse 80% 90% at 50% 50%, rgba(0,0,0,0) 55%, rgba(0,0,0,.32) 100%)";
     document.body.insertBefore(v, renderer.domElement.nextSibling);
   }
-  const resize = () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); if (composer) { composer.setPixelRatio(pr); composer.setSize(innerWidth, innerHeight); } };
+  const resize = () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight, false); if (composer) { composer.setPixelRatio(pr); composer.setSize(innerWidth, innerHeight); } };
   addEventListener("resize", resize);
 
   const sunDir = new THREE.Vector3(0.5, 0.7, 0.3).normalize();
