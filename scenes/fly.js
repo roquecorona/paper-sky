@@ -1,4 +1,4 @@
-// Free Fly: four places, real steering (tilt, drag or arrow keys), gold rings, boost and loop.
+// Free Fly: four places, real steering (tilt, drag or arrow keys), boost and loop. No rings: just flying.
 import * as THREE from "three";
 import { Water } from "three/addons/objects/Water.js";
 import { createEngine, Q, params } from "../engine.js";
@@ -114,58 +114,17 @@ export async function run({ hud, route, home }) {
     updates.push((dt, t) => { b.position.y = y0 + Math.sin(t * 0.4 + i) * 2; b.position.x += dt * 0.6; b.rotation.y += dt * 0.05; b.userData.flame.scale.y = 0.8 + Math.random() * 0.4; });
   });
 
-  // ---------------------------------------------------------------- the gold rings, on a loose loop around the middle
-  const N = 10, rings = [];
-  const ringMat = new THREE.MeshStandardMaterial({ color: 0xffc83a, emissive: 0xff9a00, emissiveIntensity: 0.35, metalness: 0.85, roughness: 0.22 });
+  // ---------------------------------------------------------------- a loose loop around the middle, used only to pick the starting point
+  const N = 10;
   const ringPos = k => { const a = k / N * Math.PI * 2, r = P.ringR + Math.sin(k * 1.7) * 70; const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
     let gmax = 0; for (let d = -30; d <= 30; d += 10) gmax = Math.max(gmax, ground(x + Math.cos(a) * d, z + Math.sin(a) * d)); return new THREE.Vector3(x, gmax + 36 + (k % 3) * 8, z); };
-  for (let k = 0; k < N; k++) {
-    const p = ringPos(k), nx = ringPos((k + 1) % N), pv = ringPos((k + N - 1) % N);
-    const r = new THREE.Mesh(new THREE.TorusGeometry(7, 0.7, 24, 64), ringMat.clone()); r.position.copy(p); r.lookAt(p.clone().add(nx.clone().sub(pv))); r.castShadow = true; scene.add(r);
-    rings.push({ mesh: r, got: false, pop: 0 });
-  }
-  updates.push(dt => rings.forEach((r, i) => {
-    r.mesh.rotation.z += dt * 0.6;
-    if (r.got) { r.pop = Math.min(1, r.pop + dt * 2.5); r.mesh.scale.setScalar(1 + r.pop * 0.8); r.mesh.material.opacity = 1 - r.pop; r.mesh.material.transparent = true; r.mesh.visible = r.pop < 1; }
-    else { const next = i === nextRing(); r.mesh.material.emissiveIntensity = next ? 0.6 + Math.sin(performance.now() / 180) * 0.25 : 0.35; }
-  }));
-  let got = 0;
-  function nextRing() { let best = -1, bd = 1e9; rings.forEach((r, i) => { if (!r.got) { const d = r.mesh.position.distanceTo(pos); if (d < bd) { bd = d; best = i; } } }); return best; }
 
   // ---------------------------------------------------------------- your plane, flown by the shared controls
   const start = ringPos(0), toward = ringPos(1).sub(ringPos(N - 1)).normalize();
   const st = start.clone().addScaledVector(toward, -90); st.y = Math.max(st.y, ground(st.x, st.z) + 45);   // start clear of the treetops
-  const fl = flyer({ E, hud, ground, home, start: st, yaw: Math.atan2(-toward.x, -toward.z), center: { x: cx, z: cz },
-    topChip: `<div class="tag mid"><span class="ring"></span><span id="rc" style="font-size:4.2rem;min-width:3.6rem;text-align:center">0</span><div class="dots" id="rdots">${"<b></b>".repeat(N)}</div></div><div id="done"></div>` });
-  const pos = fl.pos, tmp = new THREE.Vector3();
+  const fl = flyer({ E, hud, ground, home, start: st, yaw: Math.atan2(-toward.x, -toward.z), center: { x: cx, z: cz } });
+  const pos = fl.pos;
   ambience(placeId === "island" ? "sea" : placeId === "sunset" ? "lake" : "park");
-  fl.helper = (yaw, pitch) => {   // a light lean toward the next ring when you are not steering
-    const i = nextRing(); if (i < 0) return { x: 0, y: 0 };
-    tmp.copy(rings[i].mesh.position).sub(pos); let d = Math.atan2(-tmp.x, -tmp.z) - yaw; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
-    return { x: THREE.MathUtils.clamp(-d * 1.6, -1, 1), y: THREE.MathUtils.clamp(tmp.y / 30 - pitch, -1, 1) };
-  };
-  fl.onTick = () => {
-    const i = nextRing(); fl.target = i < 0 ? null : rings[i].mesh.position;
-    rings.forEach(r => { if (!r.got && r.mesh.position.distanceTo(pos) < 9.5) { r.got = true; got++; sfx.chime(); hit(); } });
-  };
-  const $ = id => document.getElementById(id);
-  // one lap of all ten rings is timed; the finish card shows the time and the best time for this place
-  let lapFrom = performance.now();
-  const best = state.bestTime || (state.bestTime = {});
-  const clock = ms => { const s = Math.round(ms / 1000); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
-  function hit() {
-    $("rc").textContent = got; $("rdots").children[got - 1]?.classList.add("on"); fl.toast(pick(["⭐", "🌟", "✨", "💫"]), 900);
-    if (got === N) {
-      const ms = performance.now() - lapFrom, was = best[placeId], record = !was || ms < was;
-      if (record) best[placeId] = ms; state.rings = (state.rings || 0) + 1; commit();
-      sfx.cheer(); fl.confetti();
-      $("done").innerHTML = `<div class="sheet result"><div class="tape"></div><div class="medal emo">🏆</div><div class="big" style="font-size:12rem">${clock(ms)}</div>
-        ${record ? (was ? `<div class="ribbon">New best!</div>` : "") : `<div class="sub">⭐ ${clock(was)}</div>`}
-        <div class="actions"><button class="disc btn" id="again"><span class="emo">🔁</span></button><button class="disc btn" id="out"><span class="emo">🏠</span></button></div></div>`;
-      $("again").onclick = () => { sfx.rustle(); $("done").innerHTML = ""; rings.forEach(r => { r.got = false; r.pop = 0; r.mesh.scale.setScalar(1); r.mesh.visible = true; r.mesh.material.opacity = 1; }); got = 0; $("rc").textContent = 0; [...$("rdots").children].forEach(b => b.classList.remove("on")); lapFrom = performance.now(); };
-      $("out").onclick = () => { sfx.rustle(); window.__go("pick"); };
-    }
-  }
   if (params.get("u")) { const k = Number(params.get("u")) * N | 0, d = ringPos((k + 1) % N).sub(ringPos((k + N - 1) % N)).normalize(); pos.copy(ringPos(k)).addScaledVector(d, -60); fl.yaw = Math.atan2(-d.x, -d.z); }
   if (params.has("shot")) { pos.set(cx + 520, ground(cx + 520, cz + 300) + 60, cz + 300); fl.yaw = Math.atan2(-(cx - pos.x), -(cz - pos.z)) + 0.35; }
   E.start();
