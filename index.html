@@ -87,6 +87,12 @@
   .puffs { position: absolute; left: 50%; top: 140px; transform: translateX(-50%); font-size: 36px; }
   .toast { position: absolute; left: 50%; top: 22%; transform: translate(-50%,-50%); font-size: clamp(30px, 6vw, 64px); white-space: nowrap; font-weight: 900; color: #fff; text-shadow: 0 5px 0 rgba(20,40,80,.35); pointer-events: none; transition: opacity .4s; }
   .confetti { position: fixed; top: -20px; width: 12px; height: 18px; pointer-events: none; animation: fall linear forwards; }
+  /* narrow screens (a phone held upright): the title fits, sits below the plane picker, and the cards scroll */
+  .logo { font-size: clamp(44px, 12vw, 84px) !important; }
+  @media (max-width: 760px), (max-aspect-ratio: 4/5) {
+    #screen { place-items: start center; overflow-y: auto; touch-action: pan-y; -webkit-overflow-scrolling: touch; }
+    .wrap { padding: 96px 12px 40px; }
+  }
   @keyframes zoomout { from { transform: scale(1); } to { transform: scale(1.3); } }
   @keyframes fall { to { transform: translateY(110vh) rotate(720deg); } }
   #loading { position: fixed; inset: 0; display: grid; place-items: center; background: #9cd3f5; color: #fff; font-weight: 900; font-size: 40px; z-index: 50; transition: opacity .5s; }
