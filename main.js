@@ -8,6 +8,8 @@ if (new URLSearchParams(location.search).has("shot")) document.head.insertAdjace
 const route = location.hash.slice(1) || "menu";
 export const go = h => { location.hash = h; location.reload(); };
 window.__go = go;
+// save the whole game on this device so it plays offline (not on the local test server, where files change constantly)
+if ("serviceWorker" in navigator && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") navigator.serviceWorker.register("sw.js").catch(() => {});
 
 export const PLACES = [
   { id: "valley", name: "Mountain Valley", pic: "assets/scene-valley.jpg", emoji: "🏔️" },
