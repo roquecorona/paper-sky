@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
+import { Q } from "./quality.js";
 
 export const wind = { value: 0 };
 const gltf = new GLTFLoader(), texLoader = new THREE.TextureLoader();
@@ -10,10 +11,17 @@ const gltf = new GLTFLoader(), texLoader = new THREE.TextureLoader();
 export async function loadSky(renderer, scene, url) {
   const tex = await new RGBELoader().loadAsync(url);
   tex.mapping = THREE.EquirectangularReflectionMapping;
-  scene.background = tex;
   const pm = new THREE.PMREMGenerator(renderer);
   scene.environment = pm.fromEquirectangular(tex).texture;
   const { data, width: w, height: h } = tex.image, half = THREE.DataUtils.fromHalfFloat, f = v => (data instanceof Uint16Array ? half(v) : v);
+  // on a tablet the backdrop is an ordinary 8-bit picture at half size (the high-precision photo costs more to draw than the land)
+  if (Q.lite) {
+    const W = w >> 1, Hh = h >> 1, px = new Uint8Array(W * Hh * 4), enc = v => Math.round(255 * Math.min(1, v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055));
+    for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) { const i = (y * 2 * w + x * 2) * 4, o = (y * W + x) * 4; px[o] = enc(f(data[i])); px[o + 1] = enc(f(data[i + 1])); px[o + 2] = enc(f(data[i + 2])); px[o + 3] = 255; }
+    const bg = new THREE.DataTexture(px, W, Hh); bg.colorSpace = THREE.SRGBColorSpace; bg.flipY = tex.flipY; bg.mapping = THREE.EquirectangularReflectionMapping;
+    bg.magFilter = THREE.LinearFilter; bg.minFilter = THREE.LinearMipmapLinearFilter; bg.generateMipmaps = true; bg.needsUpdate = true;
+    scene.background = bg;
+  } else scene.background = tex;
   let best = -1, bx = 0, by = 0;
   for (let y = 0; y < h / 2; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4, l = f(data[i]) + f(data[i + 1]) + f(data[i + 2]); if (l > best) { best = l; bx = x; by = y; } }
   const sun = dirFromUV((bx + 0.5) / w, 1 - (by + 0.5) / h);
@@ -34,12 +42,18 @@ export function groundMaterial() {
     nGrass: { value: tex(T + "aerial_grass_rock_nor_gl_1k.jpg", false) }, nRock: { value: tex(T + "rock_face_nor_gl_1k.jpg", false) },
   };
   const m = new THREE.MeshStandardMaterial({ roughness: 0.96, metalness: 0, vertexColors: true, envMapIntensity: 0.6 });
+  if (Q.lite) m.defines = { LITE: "" };
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = "attribute vec4 splat; varying vec4 vSplat; varying vec3 vWP; varying vec3 vWN;\n" + sh.vertexShader.replace("#include <fog_vertex>", "#include <fog_vertex>\n vSplat = splat; vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);");
     sh.fragmentShader = `uniform sampler2D tGrass, tForest, tRock, tSnow, tSand, nGrass, nRock; varying vec4 vSplat; varying vec3 vWP; varying vec3 vWN;
+#ifdef LITE
+vec3 tri(sampler2D t, vec3 p, vec3 n, float s) { return texture2D(t, (abs(n.y) > 0.7 ? p.xz : abs(n.x) > abs(n.z) ? p.zy : p.xy) * s).rgb; }
+vec3 two(sampler2D t, vec2 q, float s) { return texture2D(t, q * s).rgb; }
+#else
 vec3 tri(sampler2D t, vec3 p, vec3 n, float s) { vec3 b = pow(abs(n), vec3(5.0)); b /= b.x + b.y + b.z; return texture2D(t, p.zy * s).rgb * b.x + texture2D(t, p.xz * s).rgb * b.y + texture2D(t, p.xy * s).rgb * b.z; }
 vec3 two(sampler2D t, vec2 q, float s) { return mix(texture2D(t, q * s).rgb, texture2D(t, q * s * 0.23 + 0.37).rgb, 0.45); }
+#endif
 ` + sh.fragmentShader
       .replace("#include <map_fragment>", `
   vec3 wn = normalize(vWN); vec2 q = vWP.xz;
@@ -49,15 +63,18 @@ vec3 two(sampler2D t, vec2 q, float s) { return mix(texture2D(t, q * s).rgb, tex
   vec3 col = grass;
   col = mix(col, two(tForest, q, 0.09) * vec3(0.9, 1.0, 0.8), vSplat.w);
   col = mix(col, two(tSand, q, 0.12) * 1.12, vSplat.x);
-  col = mix(col, mix(vec3(dot(tri(tRock, vWP, wn, 0.03), vec3(0.333))), tri(tRock, vWP, wn, 0.03), 0.45) * vec3(0.98, 0.97, 0.95), vSplat.y);
-  vec3 snow = mix(texture2D(tSnow, q * 0.05).rgb, texture2D(tSnow, q * 0.013).rgb, 0.5) * vec3(0.9, 0.95, 1.02);
+  vec3 rk = tri(tRock, vWP, wn, 0.03);
+  col = mix(col, mix(vec3(dot(rk, vec3(0.333))), rk, 0.45) * vec3(0.98, 0.97, 0.95), vSplat.y);
+  vec3 snow = two(tSnow, q, 0.05) * vec3(0.9, 0.95, 1.02);
   snow *= 0.9 + 0.1 * wn.y;                                                  // a cool tint where the snow turns away from the sky
   col = mix(col, snow, vSplat.z);
   diffuseColor.rgb *= col;`)
       .replace("#include <normal_fragment_maps>", `
   { vec3 nt = texture2D(nGrass, vWP.xz * 0.05).xyz * 2.0 - 1.0; nt.xy *= 0.8 * (1.0 - vSplat.y);
+#ifndef LITE
     vec3 nr = texture2D(nRock, vWP.xz * 0.03).xyz * 2.0 - 1.0; nr.xy *= 1.2;
     nt = normalize(mix(nt, nr, vSplat.y));
+#endif
     vec3 N = normalize(vWN), T = normalize(vec3(1.0, 0.0, 0.0) - N * N.x), B = cross(N, T);
     normal = normalize(mat3(viewMatrix) * normalize(T * nt.x - B * nt.y + N * nt.z)); }`);
   };
@@ -76,7 +93,7 @@ export function makeGround(scene, size, seg, H, weigh, { inner = 0, center = [0,
   const n = geo.attributes.normal, sp = new Float32Array(p.count * 4), cl = new Float32Array(p.count * 3), w = [0, 0, 0, 0], c = [1, 1, 1];
   for (let i = 0; i < p.count; i++) { weigh(w, c, p.getX(i), p.getY(i), p.getZ(i), 1 - n.getY(i)); sp.set(w, i * 4); cl.set(c, i * 3); }
   geo.setAttribute("splat", new THREE.BufferAttribute(sp, 4)); geo.setAttribute("color", new THREE.BufferAttribute(cl, 3));
-  const m = new THREE.Mesh(geo, groundMaterial()); m.receiveShadow = true; scene.add(m); return m;
+  const m = new THREE.Mesh(geo, groundMaterial()); m.receiveShadow = true; m.renderOrder = 1; scene.add(m); return m;   // drawn after the trees, so hidden ground is skipped
 }
 
 // ---------------------------------------------------------------- models: each file holds one or more variants; each variant is a few meshes sharing a base point
@@ -117,7 +134,7 @@ export async function loadVariants(url) {
 // (the model photographed once onto two crossed cards). Which trees count as near is refilled as the camera moves.
 let R = null; export function useRenderer(r) { R = r; }
 const sets = [], cards = new Map(), last = new THREE.Vector3(1e9, 0, 0);
-export const lod = { near: 120 };
+export const lod = { near: Q.near || 120 };
 export function updateLOD(cam, force) {
   if (!force && cam.position.distanceToSquared(last) < 144) return;
   last.copy(cam.position); const px = last.x, pz = last.z, r2 = lod.near * lod.near;
@@ -145,7 +162,7 @@ export function scatter(scene, variant, list, { shadow = true, tint = 0.12 } = {
   const make = (geo, mat, cast) => { const im = new THREE.InstancedMesh(geo, mat, n); im.setColorAt(0, S.cols[0]); im.count = 0; im.frustumCulled = false;
     im.castShadow = cast; im.receiveShadow = !!cast; im.matrixAutoUpdate = false; scene.add(im); return im; };
   const card = variant.height > 1.2 && !variant.noCard ? cardFor(scene, variant) : null;
-  variant.parts.forEach(({ geo, mat }) => S.full.push(make(geo, mat, shadow)));
+  variant.parts.forEach(({ geo, mat }) => S.full.push(make(geo, mat, shadow && !(Q.lite && card))));   // on a tablet only small props near the ground cast; trees do not
   if (card) S.imp = make(card.geo, card.mat, false);
   sets.push(S); last.set(1e9, 0, 0);
 }

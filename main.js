@@ -9,7 +9,12 @@ const route = location.hash.slice(1) || "menu";
 export const go = h => { location.hash = h; location.reload(); };
 window.__go = go;
 // save the whole game on this device so it plays offline (not on the local test server, where files change constantly)
-if ("serviceWorker" in navigator && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") navigator.serviceWorker.register("sw.js").catch(() => {});
+if ("serviceWorker" in navigator && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") {
+  const hadOne = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+  // a newer game was saved in the background: switch to it at once on the menus, never in the middle of a flight
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadOne && (route === "menu" || route === "pick")) location.reload(); });
+}
 
 export const PLACES = [
   { id: "valley", name: "Mountain Valley", pic: "assets/scene-valley.jpg", emoji: "🏔️" },

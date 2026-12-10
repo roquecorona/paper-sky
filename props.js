@@ -1,5 +1,6 @@
 // Props: the folded paper plane, hot air balloons, cloth flags and a lawn of grass blades.
 import * as THREE from "three";
+import { Q } from "./quality.js";
 import { wind } from "./kit.js";
 
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -160,7 +161,8 @@ export function grassField(scene, { count, area, H, skip = () => false, tint = (
   P.forEach(([x, y]) => { pos.push(x * 0.14, y, y * y * 0.22); hh.push(y); });
   const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute("hh", new THREE.Float32BufferAttribute(hh, 1));
   geo.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4, 4, 5, 6]); geo.computeVertexNormals();
-  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.75, side: THREE.DoubleSide, envMapIntensity: 0.5 });
+  // a tablet lights the blades the cheap way (they are tiny and countless)
+  const mat = Q.lite ? new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide }) : new THREE.MeshStandardMaterial({ color, roughness: 0.75, side: THREE.DoubleSide, envMapIntensity: 0.5 });
   mat.onBeforeCompile = sh => {
     sh.uniforms.uWind = wind;
     sh.vertexShader = "uniform float uWind; attribute float hh; varying float vH;\n" + sh.vertexShader
@@ -182,5 +184,5 @@ export function grassField(scene, { count, area, H, skip = () => false, tint = (
     m4.compose(p.set(x, H(x, z) - 0.05, z), q, s); im.setMatrixAt(n, m4);
     const k = tint(x, z) * rnd(0.85, 1.12); im.setColorAt(n, col.setRGB(k * rnd(0.92, 1.08), k, k * rnd(0.85, 1.0))); n++;
   }
-  im.count = n; im.receiveShadow = true; im.frustumCulled = false; scene.add(im); return im;
+  im.count = n; im.receiveShadow = !Q.lite; im.frustumCulled = false; scene.add(im); return im;
 }
