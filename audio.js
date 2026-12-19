@@ -43,6 +43,8 @@ export const sfx = {
   thud() { burst({ dur: 0.2, f0: 300, f1: 90, q: 1, type: "lowpass", vol: 0.6 }); },
   chime() { [1318, 1760, 2637].forEach((f, i) => tone(f, i * 0.06, 0.9 - i * 0.2, "sine", 0.12)); },
   thermal() { burst({ dur: 1.2, f0: 250, f1: 900, q: 0.7, vol: 0.3, attack: 0.4 }); tone(392, 0, 0.8, "sine", 0.05, 784); },
+  burner() { burst({ dur: 1.05, f0: 220, f1: 520, q: 0.65, type: "lowpass", vol: 0.48, attack: 0.14 }); burst({ dur: 0.9, f0: 550, f1: 1150, q: 0.9, vol: 0.24, attack: 0.18 }); tone(330, 0.06, 0.65, "sine", 0.045, 587); },
+  splash() { burst({ dur: 0.42, f0: 1900, f1: 3400, q: 0.8, vol: 0.22, attack: 0.04 }); burst({ dur: 0.28, f0: 700, f1: 1400, q: 1.1, vol: 0.14, attack: 0.02 }); },
   stretch() { burst({ dur: 0.18, f0: 900, f1: 1500, q: 4, vol: 0.12 }); },
   cheer() {     // a small crowd: many voiced-noise "yay"s, then claps
     for (let i = 0; i < 14; i++) { const at = Math.random() * 0.3, f = 500 + Math.random() * 600; burst({ dur: 1.1 + Math.random() * 0.6, f0: f, f1: f * 1.3, q: 6, vol: 0.06, attack: 0.15, at }); }
@@ -60,6 +62,14 @@ export function windBed() {
   // speed in m/s (or world units a second); 0 silences it
   return { set(speed, gust = 0) { if (!awake()) return; const k = Math.min(1, speed / 60), t = c.currentTime; g.gain.setTargetAtTime(0.05 + k * 0.4 + gust * 0.2, t, 0.25); lp.frequency.setTargetAtTime(400 + k * 3600, t, 0.25); bp.frequency.setTargetAtTime(300 + k * 1400, t, 0.25); lfo.frequency.setTargetAtTime(0.2 + k * 1.5, t, 0.5); },
     stop() { g.gain.setTargetAtTime(0, c.currentTime, 0.2); } };
+}
+export function skimBed() {
+  const c = ac(), s = src(), bp = c.createBiquadFilter(), hp = c.createBiquadFilter(), g = c.createGain();
+  bp.type = "bandpass"; bp.frequency.value = 2100; bp.Q.value = 0.65;
+  hp.type = "highpass"; hp.frequency.value = 900; g.gain.value = 0;
+  s.connect(hp).connect(bp).connect(g).connect(master); s.start();
+  return { set(level) { if (!awake()) return; const k = Math.max(0, Math.min(1, level)), t = c.currentTime; g.gain.setTargetAtTime(k * 0.28, t, 0.08); bp.frequency.setTargetAtTime(1400 + k * 1600, t, 0.12); },
+    stop() { g.gain.setTargetAtTime(0, c.currentTime, 0.15); } };
 }
 export function ambience(kind) {
   const c = ac(), out = c.createGain(); out.gain.value = 0; out.connect(master); out.gain.setTargetAtTime(1, c.currentTime, 1.5);

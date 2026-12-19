@@ -4,7 +4,7 @@ import { Water } from "three/addons/objects/Water.js";
 import { createEngine, Q, params } from "../engine.js";
 import { makeGround, scatter, mirrorLite } from "../kit.js";
 import { makeBalloon } from "../props.js";
-import { fbm, ridge, ss, rnd, pick, waterNormals, loadAll, toScreen } from "../util.js";
+import { fbm, ridge, ss, rnd, pick, waterNormals, loadAll, toScreen, canvasTex } from "../util.js";
 import { sfx, ambience } from "../audio.js";
 import { state, commit } from "../store.js";
 import { flyer } from "../flight.js";
@@ -108,11 +108,53 @@ export async function run({ hud, route, home }) {
   }
   buckets.forEach((list, v) => scatter(scene, v, list, { shadow: v.height > 1.5 }));
 
-  // ---------------------------------------------------------------- hot air balloons drifting
-  [[-60, 130, -120, ["#e8442e", "#ffd23f"]], [280, 170, 40, ["#2f6fd6", "#f4f1ea"]], [40, 210, 420, ["#7b4bd6", "#ff8fc8", "#ffd23f"]]].forEach(([x, y, z, cols], i) => {
-    const b = makeBalloon(cols); b.position.set(cx + x, Math.max(y, ground(cx + x, cz + z) + 90), cz + z); scene.add(b); const y0 = b.position.y;
-    updates.push((dt, t) => { b.position.y = y0 + Math.sin(t * 0.4 + i) * 2; b.position.x += dt * 0.6; b.rotation.y += dt * 0.05; b.userData.flame.scale.y = 0.8 + Math.random() * 0.4; });
+  // ---------------------------------------------------------------- hot air balloons drifting (fly past or over one for a warm burner updraft)
+  const balloons = [
+    [P.ringR * 0.68, 96, 185, ["#e8442e", "#ffd23f"]],
+    [-60, 114, -110, ["#2f6fd6", "#f4f1ea"]],
+    [260, 138, -170, ["#7b4bd6", "#ff8fc8", "#ffd23f"]],
+    [-165, 122, 250, ["#2fb15a", "#ffd23f", "#f4f1ea"]],
+  ].map(([x, y, z, cols], i) => {
+    const b = makeBalloon(cols), x0 = cx + x, z0 = cz + z, y0 = Math.max(y, ground(x0, z0) + 66);
+    b.position.set(x0, y0, z0); scene.add(b);
+    return { mesh: b, x0, y0, z0, i, flare: 0, lastSfx: -10, acc: 0 };
   });
+  const SPARK_N = Q.lite ? 96 : 160;
+  const sparkTex = canvasTex(64, 64, g => {
+    const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, "rgba(255,252,230,1)"); gr.addColorStop(0.38, "rgba(255,222,138,.65)"); gr.addColorStop(1, "rgba(255,190,80,0)");
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  });
+  const skPos = new Float32Array(SPARK_N * 3), skSize = new Float32Array(SPARK_N), skAlpha = new Float32Array(SPARK_N);
+  const skGeo = new THREE.BufferGeometry();
+  skGeo.setAttribute("position", new THREE.BufferAttribute(skPos, 3));
+  skGeo.setAttribute("aSize", new THREE.BufferAttribute(skSize, 1));
+  skGeo.setAttribute("aAlpha", new THREE.BufferAttribute(skAlpha, 1));
+  const skUniforms = { uMap: { value: sparkTex }, uScale: { value: innerHeight * 0.55 } };
+  const skMat = new THREE.ShaderMaterial({
+    uniforms: skUniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `attribute float aSize; attribute float aAlpha; varying float vAlpha; uniform float uScale;
+      void main(){ vAlpha = aAlpha; vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = clamp(aSize * uScale / max(1.0, -mv.z), 0.0, 84.0); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform sampler2D uMap; varying float vAlpha;
+      void main(){ if (vAlpha < 0.01) discard; vec4 c = texture2D(uMap, gl_PointCoord); gl_FragColor = vec4(c.rgb, c.a * vAlpha); }`,
+  });
+  const sparkMesh = new THREE.Points(skGeo, skMat); sparkMesh.frustumCulled = false; sparkMesh.renderOrder = 3; scene.add(sparkMesh);
+  addEventListener("resize", () => (skUniforms.uScale.value = innerHeight * 0.55));
+  const sparks = Array.from({ length: SPARK_N }, () => ({ x: 0, y: -99, z: 0, vx: 0, vy: 0, vz: 0, life: 0, max: 1, s: 2, phase: 0 }));
+  let skCursor = 0;
+  function spawnSpark(b, hot) {
+    const p = sparks[skCursor]; skCursor = (skCursor + 1) % SPARK_N;
+    const a = rnd(0, 6.3), rr = Math.sqrt(Math.random()) * (hot ? 24 : 11);
+    p.x = b.mesh.position.x + Math.cos(a) * rr;
+    p.z = b.mesh.position.z + Math.sin(a) * rr;
+    p.y = b.mesh.position.y + (hot ? rnd(-10, 14) : rnd(8, 16));
+    p.vx = Math.cos(a) * rnd(0.5, hot ? 3.2 : 1.0);
+    p.vz = Math.sin(a) * rnd(0.5, hot ? 3.2 : 1.0);
+    p.vy = hot ? rnd(16, 30) : rnd(7, 13);
+    p.max = hot ? rnd(1.4, 2.3) : rnd(1.5, 2.5);
+    p.life = p.max; p.s = hot ? rnd(2.8, 5.4) : rnd(1.5, 2.6); p.phase = rnd(0, 6.3);
+  }
 
   // ---------------------------------------------------------------- a loose loop around the middle, used only to pick the starting point
   const N = 10;
@@ -122,10 +164,57 @@ export async function run({ hud, route, home }) {
   // ---------------------------------------------------------------- your plane, flown by the shared controls
   const start = ringPos(0), toward = ringPos(1).sub(ringPos(N - 1)).normalize();
   const st = start.clone().addScaledVector(toward, -90); st.y = Math.max(st.y, ground(st.x, st.z) + 45);   // start clear of the treetops
-  const fl = flyer({ E, hud, ground, home, start: st, yaw: Math.atan2(-toward.x, -toward.z), center: { x: cx, z: cz } });
+  const fl = flyer({ E, hud, ground, home, start: st, yaw: Math.atan2(-toward.x, -toward.z), center: { x: cx, z: cz }, isWater: (x, z) => H(x, z) < -0.5 });
   const pos = fl.pos;
+  fl.onTick = (dt, t) => {
+    for (const bal of balloons) {
+      const b = bal.mesh;
+      b.position.x = bal.x0 + Math.sin(t * 0.032 + bal.i * 1.7) * 32;
+      b.position.z = bal.z0 + Math.cos(t * 0.026 + bal.i * 2.1) * 24;
+      b.position.y = bal.y0 + Math.sin(t * 0.4 + bal.i) * 2.2;
+      b.rotation.y += dt * 0.05;
+      const dx = pos.x - b.position.x, dz = pos.z - b.position.z, dy = pos.y - b.position.y;
+      const hd = Math.hypot(dx, dz);
+      const inZone = hd < 54 && dy > -24 && dy < 84;
+      if (inZone) {
+        bal.flare = Math.min(1, bal.flare + dt * 4.5);
+        const fall = (1 - hd / 54 * 0.6) * (1 - Math.max(0, dy - 16) / 76 * 0.5);
+        fl.addUpdraft(22 * Math.max(0.25, fall), dt);
+        if (t - bal.lastSfx > 2.6) { bal.lastSfx = t; sfx.burner(); }
+        // soft deflection around the fabric so the plane glides gracefully past or over the balloon
+        const ed = Math.hypot(dx, dy - 1.5, dz);
+        if (ed < 15.5 && ed > 0.01) { const push = (15.5 - ed) * Math.min(1, dt * 8); pos.x += dx / ed * push; pos.y += Math.max(0.35, (dy - 1.5) / ed) * push; pos.z += dz / ed * push; }
+      } else {
+        bal.flare = Math.max(0, bal.flare - dt * 1.4);
+      }
+      const flm = b.userData.flame, glw = b.userData.glow, f = bal.flare;
+      flm.scale.set(1 + f * 0.85, 0.8 + Math.random() * 0.4 + f * 2.4, 1 + f * 0.85);
+      if (glw) { glw.scale.setScalar(5 + f * 15 + Math.random() * f * 2.5); glw.material.opacity = 0.35 + f * 0.65; }
+      bal.acc += dt * (f > 0.1 ? (Q.lite ? 36 : 62) * f : 2.6);
+      while (bal.acc >= 1) { bal.acc -= 1; spawnSpark(bal, f > 0.1); }
+    }
+    for (let i = 0; i < SPARK_N; i++) {
+      const p = sparks[i];
+      if (p.life <= 0) { skAlpha[i] = 0; skSize[i] = 0; continue; }
+      p.life -= dt;
+      if (p.life <= 0) { skAlpha[i] = 0; skSize[i] = 0; continue; }
+      p.x += (p.vx + Math.sin(t * 2.5 + p.phase) * 2.4) * dt;
+      p.z += (p.vz + Math.cos(t * 2.3 + p.phase) * 2.4) * dt;
+      p.y += p.vy * dt;
+      const u = 1 - p.life / p.max;
+      skPos[i * 3] = p.x; skPos[i * 3 + 1] = p.y; skPos[i * 3 + 2] = p.z;
+      skSize[i] = p.s * (0.7 + 0.5 * Math.sin(u * Math.PI));
+      skAlpha[i] = 0.85 * Math.sin(Math.min(1, u * 5) * Math.PI * 0.5) * (1 - u);
+    }
+    skGeo.attributes.position.needsUpdate = true;
+    skGeo.attributes.aSize.needsUpdate = true;
+    skGeo.attributes.aAlpha.needsUpdate = true;
+  };
   ambience(placeId === "island" ? "sea" : placeId === "sunset" ? "lake" : "park");
-  if (params.get("u")) { const k = Number(params.get("u")) * N | 0, d = ringPos((k + 1) % N).sub(ringPos((k + N - 1) % N)).normalize(); pos.copy(ringPos(k)).addScaledVector(d, -60); fl.yaw = Math.atan2(-d.x, -d.z); }
-  if (params.has("shot")) { pos.set(cx + 520, ground(cx + 520, cz + 300) + 60, cz + 300); fl.yaw = Math.atan2(-(cx - pos.x), -(cz - pos.z)) + 0.35; }
+  if (params.get("u")) { const k = Number(params.get("u")) * N | 0, d = ringPos((k + 1) % N).sub(ringPos((k + N - 1) % N)).normalize(); pos.copy(ringPos(k)).addScaledVector(d, -60); fl.yaw = Math.atan2(-d.x, -d.z); fl.resetTrails(); }
+  if (params.has("shot")) { pos.set(cx + 520, ground(cx + 520, cz + 300) + 60, cz + 300); fl.yaw = Math.atan2(-(cx - pos.x), -(cz - pos.z)) + 0.35; fl.resetTrails(); }
+  if (params.get("test") === "balloon") { const b = balloons[0].mesh.position; pos.set(b.x + 14, b.y - 3, b.z - 26); fl.yaw = Math.PI + 0.25; fl.resetTrails(); }
+  if (params.get("test") === "skim") { pos.set(cx + 560, 5.2, cz - 140); fl.yaw = Math.PI; fl.pitch = -0.05; fl.resetTrails(); }
+  if (params.has("debug")) window.__fly = { fl, balloons };
   E.start();
 }

@@ -103,6 +103,7 @@ export function makePlane(d = {}) {
     clip.position.set(0, -0.08, zN + 0.25); clip.rotation.x = Math.PI; clip.traverse(o => (o.castShadow = true)); g.add(clip);
   }
   g.userData.fold = F;
+  g.userData.tips = [new THREE.Vector3(-S * 1.04, 0.3 * h + tip, zT - 0.22), new THREE.Vector3(S * 1.04, 0.3 * h + tip, zT - 0.22)];
   return g;
 }
 
@@ -137,8 +138,14 @@ export function makeBalloon(colors) {
   const ropes = []; for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; ropes.push(Math.cos(a) * 2.7, -9.4, Math.sin(a) * 2.7, Math.cos(a) * 1.5, -14.1, Math.sin(a) * 1.5); }
   const rg = new THREE.BufferGeometry(); rg.setAttribute("position", new THREE.Float32BufferAttribute(ropes, 3)); g.add(new THREE.LineSegments(rg, new THREE.LineBasicMaterial({ color: 0x3a2a1a })));
   const flame = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.6, 12), new THREE.MeshBasicMaterial({ color: 0xffb040, transparent: true, opacity: 0.85 })); flame.position.y = -11.6; g.add(flame);
+  const gc = document.createElement("canvas"); gc.width = gc.height = 64; const gg2 = gc.getContext("2d"), gr = gg2.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, "rgba(255,245,190,1)"); gr.addColorStop(0.35, "rgba(255,170,60,.65)"); gr.addColorStop(1, "rgba(255,110,20,0)");
+  gg2.fillStyle = gr; gg2.fillRect(0, 0, 64, 64);
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(gc), transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }));
+  glow.position.y = -11.2; glow.scale.set(5, 5, 1); g.add(glow);
   g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   g.userData.flame = flame;
+  g.userData.glow = glow;
   return g;
 }
 
